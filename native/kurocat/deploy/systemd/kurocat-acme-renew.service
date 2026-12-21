@@ -1,0 +1,25 @@
+# KuroCat (kurocat.cc) — Reusable systemd service template for Let's Encrypt HTTP-01 renewal
+# Install to: /etc/systemd/system/kurocat-acme-renew.service
+#
+# Optional contact email (NEVER hardcode a real email address in this template):
+#   Create /etc/default/kurocat-acme-renew (chmod 600) containing:
+#     ACME_EMAIL=ops@example.com
+#   If omitted, --email= is passed empty and the existing ACME account key is reused.
+
+[Unit]
+Description=Renew KuroCat (kurocat.cc) Let's Encrypt TLS certificate via HTTP-01
+After=network-online.target nginx.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+EnvironmentFile=-/etc/default/kurocat-acme-renew
+ExecStart=/usr/bin/python3 /srv/kurocat-site/tls/issue-letsencrypt-acme.py \
+  --mode http-webroot \
+  --domains kurocat.cc,www.kurocat.cc \
+  --email=${ACME_EMAIL} \
+  --webroot /var/www/acme-challenge \
+  --min-days 30 \
+  --reload-cmd "systemctl reload nginx"

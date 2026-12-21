@@ -1,0 +1,20 @@
+.DS_Store
+KuroCat.app/
+LiveDemos/
+windows/*.exe
+windows/build/
+windows/*.obj
+windows/*.pdb
+linux/kurocat
+linux/*.deb
+linux/*.tar.gz
+preview.png
+preview_siamese.png
+*.log
+
+# Python bytecode (scripts/gen-icons.py, assets/readme/source)
+__pycache__/
+
+# Local domestic static deployment tarballs (built by scripts/homepage/pack-domestic.sh)
+dist/
+Thumbs.db

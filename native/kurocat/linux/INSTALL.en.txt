@@ -1,0 +1,28 @@
+KuroCat desktop keyboard cat · Linux install notes (UOS / Kylin / Deepin / Ubuntu / Debian)
+
+1. Recommended: install without a password (no sudo / admin rights needed)
+  1. Extract this archive.
+  2. Right-click an empty spot in the extracted folder → "Open in Terminal".
+  3. Type: bash install.sh   and press Enter.
+  The cat shows up right away. Later, search for KuroCat in your launcher / start menu to open it.
+  Uninstall: run bash uninstall.sh in the same folder.
+
+2. .deb package
+  Installing the .deb by double-clicking asks for your login password on UOS / Kylin; that's how
+  the system installs software. If you'd rather not enter a password, use the method above.
+  "Check for Updates" inside the app won't ask for a password afterwards.
+
+3. Common problems
+  · Kylin says "installation failed / signature check failed / unknown source":
+    open "Security Center" → "App Protection" (or "App Execution Control") and set
+    "check app source / execution control" to "Off" or "Warn", then install again; or use the no-password install above.
+  · UOS says "cannot install unsigned software":
+    "Control Center" → "General" → turn on "Developer Mode", then install; or use the no-password install.
+  · Architecture mismatch: x86_64 / Zhaoxin / Hygon PCs need the x86_64 (amd64) package;
+    Phytium / Kunpeng and other ARM PCs need the arm64 package. Loongson (loongarch64 / mips64el) isn't supported yet.
+  · The computer feels slow: right-click the cat and make sure "High FPS 60fps" is unchecked (the default power-saving mode).
+  · The cat doesn't react on Wayland desktop / native system apps:
+    Prefer the .deb package (automatically installs the udev uaccess rule; log out and back in to apply).
+    With the tarball, run bash install.sh --with-input-access if passwordless sudo is available,
+    or ask an administrator to install 99-kurocat-input-uaccess.rules to /etc/udev/rules.d/ (0644) and reload udev.
+    (On systems without systemd-logind, switch to X11 or run sudo usermod -aG input $USER and log in again.)

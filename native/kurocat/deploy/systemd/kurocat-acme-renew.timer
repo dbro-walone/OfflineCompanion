@@ -1,0 +1,17 @@
+# KuroCat (kurocat.cc) — Reusable systemd timer template for daily TLS renewal checks
+# Install to: /etc/systemd/system/kurocat-acme-renew.timer
+# Enable with:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now kurocat-acme-renew.timer
+
+[Unit]
+Description=Daily Let's Encrypt TLS renewal check for KuroCat (kurocat.cc)
+
+[Timer]
+OnCalendar=*-*-* 02:17:00 UTC
+RandomizedDelaySec=1h
+Persistent=true
+Unit=kurocat-acme-renew.service
+
+[Install]
+WantedBy=timers.target

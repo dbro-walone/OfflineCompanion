@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="{{html_lang}}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>{{dlp_title}}</title>
+  <meta name="description" content="{{dlp_desc}}" />
+  <meta name="keywords" content="{{meta_keywords}}" />
+  <meta name="author" content="chanke17" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#F7F6F0" />
+  <meta name="color-scheme" content="light" />
+  <link rel="canonical" href="{{dl_page_canonical}}" />
+  <link rel="alternate" hreflang="zh" href="https://kurocat.cc/download/" />
+  <link rel="alternate" hreflang="zh-CN" href="https://kurocat.cc/download/" />
+  <link rel="alternate" hreflang="zh-Hans" href="https://kurocat.cc/download/" />
+  <link rel="alternate" hreflang="en" href="https://kurocat.cc/en/download/" />
+  <link rel="alternate" hreflang="x-default" href="https://kurocat.cc/en/download/" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="KuroCat" />
+  <meta property="og:locale" content="{{og_locale}}" />
+  <meta property="og:locale:alternate" content="{{og_locale_alt}}" />
+  <meta property="og:title" content="{{dlp_title}}" />
+  <meta property="og:description" content="{{dlp_desc}}" />
+  <meta property="og:url" content="{{dl_page_canonical}}" />
+  <meta property="og:image" content="{{og_image}}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="{{og_image_alt}}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="{{dlp_title}}" />
+  <meta name="twitter:description" content="{{dlp_desc}}" />
+  <meta name="twitter:image" content="{{og_image}}" />
+  <meta name="twitter:image:alt" content="{{og_image_alt}}" />
+
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/assets/favicon-48.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
+
+  <link rel="preload" href="/assets/fonts/sour-gummy-900-latin.woff2" as="font" type="font/woff2" crossorigin />{{@dlp_font_preload_extra}}
+  <link rel="stylesheet" href="/download/download.css?v={{build}}" />
+  <script type="application/ld+json">
+{{@dlp_jsonld}}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">{{skip}}</a>
+
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19h14"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M8 16 16 8M9.5 8H16v6.5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11m0-11-11 11"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 5 6.5v5.5c0 4.6 3 8.1 7 9.5 4-1.4 7-4.9 7-9.5V6.5l-7-3Z"/><path d="m9 12.2 2.2 2.2 4.3-4.6"/></symbol>
+    <symbol id="i-apple" viewBox="0 0 24 24"><path class="fill" d="M16.4 12.7c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.6.9-.7 0-1.8-.9-3-.9-1.5 0-3 .9-3.8 2.2-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.3 2.9 2.2 1.2 0 1.6-.7 3-.7 1.4 0 1.8.7 3 .7 1.2 0 2-1.1 2.8-2.2.9-1.3 1.2-2.5 1.3-2.6-.1 0-2.4-.9-2.4-3.3ZM14.1 5.2c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.5 2.8-1.3Z"/></symbol>
+    <symbol id="i-windows" viewBox="0 0 24 24"><path class="fill" d="M3 5.5 10.5 4.4v7.1H3V5.5Zm8.8-1.3L21 3v9.1h-9.2V4.2ZM3 12.9h7.5v7.1L3 18.9v-6Zm8.8 0H21V21l-9.2-1.3v-6.8Z"/></symbol>
+    <symbol id="i-linux" viewBox="0 0 24 24"><path class="fill" d="M12.3 2.5c-2.4 0-3.4 2.2-3.3 4.4-.5 1.3-2.3 3.3-2.7 5.8-.4 2.6.3 5.4 2.3 7.2 1.2 1.1 2.6 1.6 4 1.6 1.7 0 3.4-.7 4.5-2 1.9-2 2.4-5 1.6-7.6-.6-2.1-1.9-3.9-2.7-5.4.3-2.6-.5-4-3.7-4Zm-.3 6.1c.6 0 1.1.6 1.1 1.4s-.5 1.4-1.1 1.4-1.1-.6-1.1-1.4.5-1.4 1.1-1.4Zm-3 1.1c.5 0 .9.5.9 1.1s-.4 1.1-.9 1.1-.9-.5-.9-1.1.4-1.1.9-1.1Zm6.1 0c.5 0 .9.5.9 1.1s-.4 1.1-.9 1.1-.9-.5-.9-1.1.4-1.1.9-1.1Zm-3.1 3c1.2 0 2.4.2 3.3.7-.3 1.4-1.6 2.6-3.4 2.6s-3.1-1.2-3.4-2.6c.9-.5 2.2-.7 3.5-.7Z"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path class="fill" d="M12 2.3a9.9 9.9 0 0 0-3.13 19.3c.5.09.68-.21.68-.48v-1.7c-2.76.6-3.34-1.33-3.34-1.33-.45-1.15-1.1-1.46-1.1-1.46-.9-.62.07-.6.07-.6 1 .07 1.52 1.03 1.52 1.03.89 1.52 2.33 1.08 2.9.83.09-.65.35-1.09.63-1.34-2.2-.25-4.52-1.1-4.52-4.9 0-1.08.39-1.97 1.02-2.66-.1-.25-.44-1.26.1-2.63 0 0 .84-.27 2.73 1.02a9.4 9.4 0 0 1 4.97 0c1.9-1.29 2.73-1.02 2.73-1.02.54 1.37.2 2.38.1 2.63.64.7 1.02 1.58 1.02 2.66 0 3.81-2.32 4.65-4.53 4.9.36.3.67.9.67 1.83v2.72c0 .27.18.58.69.48A9.9 9.9 0 0 0 12 2.3Z"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0V7ZM12 16v5"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 2.2 6.2L20.5 11l-6.3 2.2L12 19.5l-2.2-6.3L3.5 11l6.3-1.8L12 3Z"/></symbol>
+    <symbol id="i-obs" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="3"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <a class="brand" href="{{dlp_home_href}}" aria-label="{{brand_aria}}">
+        <img class="brand-mark" src="/assets/favicon.svg" alt="{{brand_logo_alt}}" width="34" height="34" />
+        <span>KuroCat</span>
+      </a>
+      <nav class="top-nav" aria-label="{{nav_aria}}">
+        <a class="pill pill-cream pill-hide-sm" href="{{dlp_home_href}}">{{dlp_nav_home}}</a>
+        <a class="pill pill-cream pill-hide-sm" href="{{skins_guide_href}}">{{dlp_nav_skins_guide}}</a>
+        <a class="pill pill-amber" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">{{nav_plugins_pill}}</a>
+        <a class="pill pill-cream pill-hide-sm" href="{{changelog_href}}">{{dlp_nav_changelog}}</a>
+        <a class="pill pill-cream pill-hide-sm" href="{{obs_href}}">{{dlp_nav_obs}}</a>
+      </nav>
+      <div class="top-end">
+        <a class="pill pill-cream pill-lang" href="{{dlp_lang_href}}" hreflang="{{lang_alt}}" lang="{{lang_alt}}">{{lang_label}}</a>
+        <a class="top-gh" href="https://github.com/chanke17/KuroCat" target="_blank" rel="noopener" aria-label="{{gh_aria}}">
+          <svg class="i" aria-hidden="true"><use href="#i-github" /></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero + Smart Recommended Card -->
+    <section class="dl-hero">
+      <div class="wrap dl-hero-grid">
+        <div class="dl-hero-copy">
+          <span class="hero-badge"><span class="badge-dot" aria-hidden="true"></span>{{dlp_badge}}</span>
+          <h1 class="dl-title">{{dlp_h}}</h1>
+          <p class="dl-sub">{{dlp_sub}}</p>
+          <dl class="release-meta">
+            <div>
+              <dt>{{dlp_meta_ver}}</dt>
+              <dd data-manifest-tag>{{tag}}</dd>
+            </div>
+            <div>
+              <dt>{{dlp_meta_date}}</dt>
+              <dd data-manifest-date>{{date}}</dd>
+            </div>
+            <div>
+              <dt>{{dlp_meta_line}}</dt>
+              <dd>{{dlp_meta_line_val}}</dd>
+            </div>
+          </dl>
+        </div>
+
+        <aside class="rec-card" id="recCard" aria-live="polite">
+          <div class="rec-top">
+            <div>
+              <p class="rec-kicker" id="recKicker">{{dlp_rec_fallback_kicker}}</p>
+              <h2 class="rec-title" id="recTitle">{{dlp_rec_fallback_t}}</h2>
+            </div>
+            <img class="rec-cat" src="/assets/skins/black.webp" alt="{{closing_cat_alt}}" width="112" height="100" />
+          </div>
+          <p class="rec-desc" id="recDesc">{{dlp_rec_fallback_d}}</p>
+          <p class="rec-file" id="recFile" hidden><span id="recFileName"></span><span id="recFileSize"></span></p>
+          <div class="rec-actions">
+            <a class="btn btn-stage" id="recPrimary" href="#platforms">
+              <svg class="i" aria-hidden="true"><use href="#i-download" /></svg>
+              <span id="recPrimaryLabel">{{dlp_rec_btn}}</span>
+            </a>
+            <a class="rec-backup" id="recBackup" href="https://github.com/chanke17/KuroCat/releases/tag/{{tag}}" target="_blank" rel="noopener">
+              <span>{{dlp_rec_gh}}</span>
+              <svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg>
+            </a>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- All Platforms -->
+    <section class="platforms" id="platforms">
+      <div class="wrap">
+        <div class="plat-head">
+          <div class="os-filter" role="tablist" aria-label="{{dlp_filter_aria}}">
+            <button type="button" role="tab" aria-selected="true" data-os-filter="all">{{dlp_filter_all}}</button>
+            <button type="button" role="tab" aria-selected="false" data-os-filter="mac">macOS</button>
+            <button type="button" role="tab" aria-selected="false" data-os-filter="win">Windows</button>
+            <button type="button" role="tab" aria-selected="false" data-os-filter="linux">Linux · UOS</button>
+          </div>
+          <a class="link-more" href="https://github.com/chanke17/KuroCat/releases" target="_blank" rel="noopener">{{dl_all}}<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+        </div>
+
+        <div class="dl-grid" id="dlGrid">
+          <!-- macOS -->
+          <article class="dl-col" data-os="mac" data-yours="{{dlp_plat_rec}}">
+            <div class="col-head">
+              <span class="plat-ico"><svg class="i i-plat" aria-hidden="true"><use href="#i-apple" /></svg></span>
+              <span class="plat-pill">{{dlp_mac_badge}}</span>
+            </div>
+            <h3>{{mac_t}}</h3>
+            <p class="dl-req">{{mac_req}}</p>
+            <p class="dl-file"><span data-asset-file="mac">{{mac_file}}</span><span data-asset-size="mac">{{mac_size}}</span></p>
+            <div class="dl-btns">
+              <a class="btn dl-main" data-asset-origin="mac" href="{{mac_cn}}" download>
+                <svg class="i" aria-hidden="true"><use href="#i-download" /></svg>
+                <span>{{dlp_origin_btn}}</span>
+              </a>
+              <a class="link-more" data-asset-gh="mac" href="{{mac_gh}}" target="_blank" rel="noopener">
+                <span>{{dlp_gh_backup}}</span>
+                <svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg>
+              </a>
+            </div>
+            <details class="sha">
+              <summary>SHA-256<svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
+              <div class="sha-body">
+                <code data-asset-sha="mac">{{mac_sha}}</code>
+                <button class="copy" type="button" data-copy-asset="mac" data-copy="{{mac_sha}}" aria-label="{{copy_aria}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button>
+              </div>
+            </details>
+            <ol class="steps-list">
+              <li>{{dlp_mac_s1}}</li>
+              <li>{{dlp_mac_s2}}</li>
+              <li>{{dlp_mac_s3}}</li>
+            </ol>
+            <a class="link-more" href="{{macos_guide_href}}">{{mac_guide_link}}<svg class="i i-xs" aria-hidden="true"><use href="#i-chevron" /></svg></a>
+          </article>
+
+          <!-- Windows -->
+          <article class="dl-col" data-os="win" data-yours="{{dlp_plat_rec}}">
+            <div class="col-head">
+              <span class="plat-ico"><svg class="i i-plat" aria-hidden="true"><use href="#i-windows" /></svg></span>
+              <span class="plat-pill">{{dlp_win_badge}}</span>
+            </div>
+            <h3>{{win_t}}</h3>
+            <p class="dl-req">{{win_req}}</p>
+            <p class="dl-file"><span data-asset-file="win">{{win_file}}</span><span data-asset-size="win">{{win_size}}</span></p>
+            <div class="dl-btns">
+              <a class="btn dl-main" data-asset-origin="win" href="{{win_cn}}" download>
+                <svg class="i" aria-hidden="true"><use href="#i-download" /></svg>
+                <span>{{dlp_origin_btn}}</span>
+              </a>
+              <a class="link-more" data-asset-gh="win" href="{{win_gh}}" target="_blank" rel="noopener">
+                <span>{{dlp_gh_backup}}</span>
+                <svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg>
+              </a>
+            </div>
+            <details class="sha">
+              <summary>SHA-256<svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
+              <div class="sha-body">
+                <code data-asset-sha="win">{{win_sha}}</code>
+                <button class="copy" type="button" data-copy-asset="win" data-copy="{{win_sha}}" aria-label="{{copy_aria}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button>
+              </div>
+            </details>
+            <ol class="steps-list">
+              <li>{{dlp_win_s1}}</li>
+              <li>{{dlp_win_s2}}</li>
+              <li>{{dlp_win_s3}}</li>
+            </ol>
+          </article>
+
+          <!-- Linux / UOS -->
+          <article class="dl-col" data-os="linux" data-yours="{{dlp_plat_rec}}">
+            <div class="col-head">
+              <span class="plat-ico"><svg class="i i-plat" aria-hidden="true"><use href="#i-linux" /></svg></span>
+              <span class="plat-pill">{{dlp_lin_badge}}</span>
+            </div>
+            <h3>{{lin_t}}</h3>
+            <p class="dl-req">{{lin_req}}</p>
+            <div class="arch" role="tablist" aria-label="{{arch_aria}}">
+              <button type="button" role="tab" aria-selected="true" data-arch="amd">x86_64</button>
+              <button type="button" role="tab" aria-selected="false" data-arch="arm">ARM64</button>
+            </div>
+
+            <div class="arch-panel" data-arch-panel="amd">
+              <div class="dl-btns">
+                <a class="btn dl-main" data-asset-origin="linDebAmd" href="{{debamd_cn}}" download>
+                  <svg class="i" aria-hidden="true"><use href="#i-download" /></svg>
+                  <span>.deb · <em data-asset-size="linDebAmd">{{debamd_size}}</em></span>
+                </a>
+                <a class="btn btn-cream" data-asset-origin="linTarAmd" href="{{taramd_cn}}" download>
+                  <span>{{lin_tar}} · <em data-asset-size="linTarAmd">{{taramd_size}}</em></span>
+                </a>
+              </div>
+              <div class="gh-pair">
+                <a class="link-more" data-asset-gh="linDebAmd" href="{{debamd_gh}}" target="_blank" rel="noopener">GitHub .deb<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+                <a class="link-more" data-asset-gh="linTarAmd" href="{{taramd_gh}}" target="_blank" rel="noopener">GitHub .tar.gz<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+              </div>
+              <div class="cmd-box">
+                <code>{{dlp_lin_cmd_deb}}</code>
+                <button class="copy" type="button" data-copy="{{dlp_lin_cmd_deb}}" data-copy-kind="cmd" aria-label="{{dlp_copy_cmd}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button>
+              </div>
+              <details class="sha">
+                <summary>SHA-256<svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
+                <div class="sha-body"><small>.deb</small><code data-asset-sha="linDebAmd">{{debamd_sha}}</code><button class="copy" type="button" data-copy-asset="linDebAmd" data-copy="{{debamd_sha}}" aria-label="{{copy_aria}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
+                <div class="sha-body"><small>.tar.gz</small><code data-asset-sha="linTarAmd">{{taramd_sha}}</code><button class="copy" type="button" data-copy-asset="linTarAmd" data-copy="{{taramd_sha}}" aria-label="{{copy_aria}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
+              </details>
+            </div>
+
+            <div class="arch-panel" data-arch-panel="arm" hidden>
+              <div class="dl-btns">
+                <a class="btn dl-main" data-asset-origin="linDebArm" href="{{debarm_cn}}" download>
+                  <svg class="i" aria-hidden="true"><use href="#i-download" /></svg>
+                  <span>.deb · <em data-asset-size="linDebArm">{{debarm_size}}</em></span>
+                </a>
+                <a class="btn btn-cream" data-asset-origin="linTarArm" href="{{tararm_cn}}" download>
+                  <span>{{lin_tar}} · <em data-asset-size="linTarArm">{{tararm_size}}</em></span>
+                </a>
+              </div>
+              <div class="gh-pair">
+                <a class="link-more" data-asset-gh="linDebArm" href="{{debarm_gh}}" target="_blank" rel="noopener">GitHub .deb<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+                <a class="link-more" data-asset-gh="linTarArm" href="{{tararm_gh}}" target="_blank" rel="noopener">GitHub .tar.gz<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+              </div>
+              <div class="cmd-box">
+                <code>{{dlp_lin_cmd_deb_arm}}</code>
+                <button class="copy" type="button" data-copy="{{dlp_lin_cmd_deb_arm}}" data-copy-kind="cmd" aria-label="{{dlp_copy_cmd}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button>
+              </div>
+              <details class="sha">
+                <summary>SHA-256<svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
+                <div class="sha-body"><small>.deb</small><code data-asset-sha="linDebArm">{{debarm_sha}}</code><button class="copy" type="button" data-copy-asset="linDebArm" data-copy="{{debarm_sha}}" aria-label="{{copy_aria}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
+                <div class="sha-body"><small>.tar.gz</small><code data-asset-sha="linTarArm">{{tararm_sha}}</code><button class="copy" type="button" data-copy-asset="linTarArm" data-copy="{{tararm_sha}}" aria-label="{{copy_aria}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
+              </details>
+            </div>
+
+            <p class="dl-note">{{dlp_lin_tip}}</p>
+            <a class="link-more" href="{{linux_guide_href}}">{{linux_guide_link}}<svg class="i i-xs" aria-hidden="true"><use href="#i-chevron" /></svg></a>
+          </article>
+        </div>
+
+        <!-- Integrity Strip -->
+        <section class="verify-card" aria-labelledby="verifyHeading">
+          <div class="verify-head">
+            <span class="verify-ico"><svg class="i" aria-hidden="true"><use href="#i-shield" /></svg></span>
+            <div>
+              <h2 id="verifyHeading">{{dlp_verify_h}}</h2>
+              <p>{{dlp_verify_sub}}</p>
+            </div>
+          </div>
+          <div class="verify-cmds">
+            <div class="verify-item">
+              <span class="verify-os">macOS</span>
+              <code>shasum -a 256 KuroCat-macOS-universal.zip</code>
+              <button class="copy" type="button" data-copy="shasum -a 256 KuroCat-macOS-universal.zip" data-copy-kind="cmd" aria-label="{{dlp_copy_cmd}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button>
+            </div>
+            <div class="verify-item">
+              <span class="verify-os">Windows</span>
+              <code>Get-FileHash .\KuroCat-Windows-x64.exe -Algorithm SHA256</code>
+              <button class="copy" type="button" data-copy="Get-FileHash .\KuroCat-Windows-x64.exe -Algorithm SHA256" data-copy-kind="cmd" aria-label="{{dlp_copy_cmd}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button>
+            </div>
+            <div class="verify-item">
+              <span class="verify-os">Linux</span>
+              <code>sha256sum KuroCat-Linux-amd64.deb</code>
+              <button class="copy" type="button" data-copy="sha256sum KuroCat-Linux-amd64.deb" data-copy-kind="cmd" aria-label="{{dlp_copy_cmd}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Next Steps / Ecosystem -->
+        <section class="next-sec" aria-labelledby="nextHeading">
+          <h2 class="next-h" id="nextHeading">{{dlp_next_h}}</h2>
+          <div class="next-grid">
+            <a class="next-card next-card-accent" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">
+              <span class="next-ico"><svg class="i" aria-hidden="true"><use href="#i-plug" /></svg></span>
+              <h3>{{dlp_next_pl_t}}</h3>
+              <p>{{dlp_next_pl_d}}</p>
+              <span class="next-link"><span>{{dlp_next_pl_a}}</span><svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></span>
+            </a>
+            <a class="next-card" href="https://workshop.kurocat.cc/#workshop" target="_blank" rel="noopener">
+              <span class="next-ico"><svg class="i" aria-hidden="true"><use href="#i-spark" /></svg></span>
+              <h3>{{dlp_next_ws_t}}</h3>
+              <p>{{dlp_next_ws_d}}</p>
+              <span class="next-link"><span>{{dlp_next_ws_a}}</span><svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></span>
+            </a>
+            <a class="next-card" href="{{obs_href}}">
+              <span class="next-ico"><svg class="i" aria-hidden="true"><use href="#i-obs" /></svg></span>
+              <h3>{{dlp_next_obs_t}}</h3>
+              <p>{{dlp_next_obs_d}}</p>
+              <span class="next-link"><span>{{dlp_next_obs_a}}</span><svg class="i i-xs" aria-hidden="true"><use href="#i-chevron" /></svg></span>
+            </a>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot" id="privacy">
+    <div class="wrap">
+      <p class="foot-privacy">{{foot_privacy}}</p>
+      <div class="foot-grid">
+        <div>
+          <h3>{{foot_c1}}</h3>
+          <ul>
+            <li><a href="{{dlp_home_href}}">{{dlp_nav_home}}</a></li>
+            <li><a href="{{dlp_home_href}}#download">{{foot_dl}}</a></li>
+            <li><a href="{{dl_page_href}}">{{foot_mirror}}</a></li>
+            <li><a href="{{changelog_href}}">{{foot_changelog}}</a></li>
+            <li><a href="{{security_href}}">{{foot_security}}</a></li>
+            <li><a href="https://github.com/chanke17/KuroCat/releases" target="_blank" rel="noopener">{{foot_releases}}</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>{{foot_c2}}</h3>
+          <ul>
+            <li><a href="{{skins_guide_href}}">{{foot_skins_guide}}</a></li>
+            <li><a href="https://workshop.kurocat.cc/#workshop" target="_blank" rel="noopener">{{foot_ws}}</a></li>
+            <li><a href="https://workshop.kurocat.cc/#plaza" target="_blank" rel="noopener">{{foot_plaza}}</a></li>
+            <li><a href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">{{foot_plugins}}</a></li>
+            <li><a href="https://workshop.kurocat.cc/#keyboards" target="_blank" rel="noopener">{{foot_kb}}</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>{{foot_c3}}</h3>
+          <ul>
+            <li><a href="{{obs_href}}">{{foot_obs}}</a></li>
+            <li><a href="{{macos_guide_href}}">{{foot_macos_guide}}</a></li>
+            <li><a href="{{linux_guide_href}}">{{foot_linux_guide}}</a></li>
+            <li><a href="{{vs_href}}">{{foot_vs}}</a></li>
+            <li><a href="{{fmt_href}}" target="_blank" rel="noopener">{{foot_fmt}}</a></li>
+            <li><a href="/llms.txt">llms.txt</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>{{foot_c4}}</h3>
+          <ul>
+            <li><a href="https://github.com/chanke17/KuroCat" target="_blank" rel="noopener">GitHub</a></li>
+            <li><a href="https://github.com/chanke17/KuroCat/issues" target="_blank" rel="noopener">{{foot_issue}}</a></li>
+            <li><a href="https://github.com/chanke17/KuroCat/blob/main/LICENSE" target="_blank" rel="noopener">{{foot_license}}</a></li>
+            <li><a href="https://github.com/chanke17/KuroCat/blob/main/docs/CODE_SIGNING_POLICY.md" target="_blank" rel="noopener">{{foot_signing}}</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="foot-bottom">
+        <div class="foot-legal">
+          <a class="foot-site" href="https://kurocat.cc/">{{foot_site_label}}</a>
+          <span class="foot-sep" aria-hidden="true">·</span>
+          <span>© 2026 KuroCat · MIT License · Built by chanke17 &amp; contributors</span>
+          <span class="foot-sep" aria-hidden="true">·</span>
+          <a class="foot-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">京ICP备2025127017号-4</a>
+          <span class="foot-sep" aria-hidden="true">·</span>
+          <a class="foot-icp" href="{{security_href}}">{{foot_verified_badge}}</a>
+        </div>
+        <a href="{{dlp_lang_href}}" hreflang="{{lang_alt}}" lang="{{lang_alt}}">{{lang_label_long}}</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>window.KURO_DL_I18N = {{@dlp_i18n_js}};</script>
+  <script src="/download/download.js?v={{build}}" defer></script>
+</body>
+</html>

@@ -1,0 +1,286 @@
+{
+  "zh": {
+    "mg_title": "macOS 敲键盘猫咪桌宠安装与权限配置指南 | KuroCat 官网 (Apple Silicon & Intel)",
+    "mg_desc": "KuroCat macOS 原生敲键盘猫咪桌宠完整安装与权限指南（v1.9.2）：Apple Silicon (M1–M4) & Intel 通用包仅 ~2 MB，涵盖官网高速直下与 Homebrew Cask 安装、Gatekeeper 放行、输入监控/辅助功能权限配置、端内更新免重授权、台前调度悬浮、听歌自动戴耳机与最新渲染修复。",
+    "mg_keywords": "Mac敲键盘猫咪桌宠,macOS桌面宠物,KuroCat macOS,macOS输入监控权限,macOS辅助功能权限,Homebrew安装桌宠,Apple Silicon桌宠,Mac桌宠提示已损坏,Mac听歌桌宠,KuroCat官网",
+    "mg_canonical": "https://kurocat.cc/macos-guide/",
+    "mg_site_name": "KuroCat 官网",
+    "mg_og_alt": "KuroCat macOS 原生敲键盘猫咪桌宠安装与权限配置指南",
+    "mg_brand_aria": "返回 KuroCat 官网首页",
+    "mg_brand_label": "KuroCat 官网",
+    "mg_nav_home": "首页",
+    "mg_nav_dl": "下载中心",
+    "mg_nav_mac": "macOS 指南",
+    "mg_nav_skins": "皮肤与插件",
+    "mg_nav_changelog": "更新日志",
+    "mg_nav_obs": "OBS 指南",
+    "mg_nav_sec": "安全校验",
+    "mg_lang_href": "/en/macos-guide/",
+    "mg_kicker": "macOS 11+ 原生指南 · 同步最新 {tag} ({date})",
+    "mg_h1": "macOS 敲键盘猫咪桌宠安装与权限配置指南",
+    "mg_lead_html": "<strong>KuroCat</strong>（唯一官网 <code>kurocat.cc</code>）是一款专为 Mac 打造的纯原生 2.5D 敲键盘猫咪桌宠。全量采用 <strong>Swift + CoreGraphics</strong> 编写，<strong>Universal Binary（arm64 + x86_64）</strong>压缩包仅约 <strong>{mac_size}</strong>，零 Electron、零 Rosetta 转译损耗；本页覆盖官网直下与 Homebrew 安装、Gatekeeper 安全放行、输入监控/辅助功能一步授权及端内更新免重授技巧。",
+    "mg_toc_aria": "页面目录",
+    "mg_toc_1": "01. 原生 Universal 架构",
+    "mg_toc_2": "02. 官网直下 vs Homebrew",
+    "mg_toc_3": "03. Gatekeeper 与输入监控权限",
+    "mg_toc_4": "04. 多屏、听歌与 v1.9.2 加固",
+    "mg_toc_5": "05. 高频排障 FAQ",
+    "mg_stats_aria": "macOS 原生核心指标",
+    "mg_stat_1": "纯 Swift Universal 压缩包体积",
+    "mg_stat_2": "Apple Silicon & Intel 原生双架构",
+    "mg_stat_3": "顶头换肤与 OBS 视线校准",
+    "mg_stat_4": "键盘内容零记录、零上传",
+    "mg_s1_h": "1. 为什么 Mac 推荐纯原生 Universal Binary（零 Electron 零 Rosetta）",
+    "mg_s1_p": "许多跨平台桌面宠物依赖 Electron 或内置浏览器内核，仅常驻空闲就会吃掉数百 MB 内存并拖慢 MacBook 续航。KuroCat macOS 版完全使用原生 <strong>Swift + AppKit + CoreGraphics</strong> 实现，单包同时内置 Apple Silicon（M1 / M2 / M3 / M4 <code>arm64</code>）与 Intel（<code>x86_64</code>）机器码，在 macOS 11 Big Sur 至最新 macOS 均无需 Rosetta 2 转译。",
+    "mg_s1_c1_tag": "极致轻量 · 常驻菜单栏",
+    "mg_s1_c1_t": "仅 ~2 MB、不占 Dock、智能降帧省电",
+    "mg_s1_c1_d": "启动后安静常驻顶部菜单栏，不占用程序坞（Dock）与 Command+Tab 切换栏；<code>v1.9.0</code> 起进一步收紧窗口透明留白至 <code>64pt</code> 减少边缘误触，闲置一段时间自动团成猫球并自动降低帧率（30 / 20 / 10 fps）。",
+    "mg_s1_c2_tag": "内核级全键无冲 · 严守隐私",
+    "mg_s1_c2_t": "IOHIDManager 硬件监听，密码框自动闭眼",
+    "mg_s1_c2_d": "通过 macOS 原生 <code>IOHIDManager</code> 与 <code>CGEventTap</code> 捕捉打字与游戏长按 WASD，所有按键仅在本机内存驱动猫爪动画；系统进入密码框（Secure Event Input）时自动闭眼并暂停动画，不写日志、不上传任何按键内容。",
+    "mg_s2_h": "2. 两种官方安装方式：官网高速直下 .zip vs Homebrew Cask",
+    "mg_s2_p": "请仅通过 <strong>KuroCat 官网（<code>kurocat.cc</code>）</strong>、官方 GitHub Releases 或官方 Homebrew Tap 获取安装包，切勿从无备案第三方下载站下载：",
+    "mg_s2_m1_tag": "方式 A · 推荐普通用户",
+    "mg_s2_m1_t": "官网北京源站高速直下 .zip",
+    "mg_s2_m1_l1": "点击下方按钮下载 <code>{mac_file}</code>（与 GitHub Actions 构建字节级一致）。",
+    "mg_s2_m1_l2": "双击解压得到 <code>KuroCat.app</code>，<strong>务必拖入「应用程序（/Applications）」文件夹</strong>后再打开，避免后续更新触发路径变更导致权限失效。",
+    "mg_s2_m1_l3": "如需核验完整性，可在终端执行下方 <code>shasum</code> 命令对照 <a href=\"/security/\">官方 SHA-256 校验页</a>。",
+    "mg_s2_m2_tag": "方式 B · 推荐开发者",
+    "mg_s2_m2_t": "Homebrew 官方 Tap 一键安装",
+    "mg_s2_m2_d": "如果你已安装 Homebrew，直接运行官方维护的 <code>chanke17/homebrew-tap</code> 即可自动下载并安装至 <code>/Applications</code>：",
+    "mg_s2_m2_up": "后续有新版本时，可直接使用端内自动更新，或通过 Homebrew 一键升级：",
+    "mg_dl_direct": "北京源站直下 macOS 通用版",
+    "mg_dl_center": "前往全平台下载中心",
+    "mg_dl_gh": "GitHub Releases 备用源 ↗",
+    "mg_s3_h": "3. Gatekeeper 放行、输入监控/辅助功能权限与端内更新免重授权",
+    "mg_s3_p": "开源独立软件未缴纳商业公证年费，首次在 macOS 启动时系统会弹出安全确认；同时 macOS 要求用户显式授权后，桌宠才能在后台响应你在其他窗口中的敲键动画：",
+    "mg_s3_l1": "<strong>步骤 1 · 首次打开 Gatekeeper 安全放行</strong>：在「应用程序」中<strong>右键 <code>KuroCat.app</code> → 点击「打开」</strong>并在弹窗再次确认「打开」。在 macOS Sequoia 15+ 若右键提示未验证，先点「完成」，再打开「系统设置 → 隐私与安全性」滑到最底部点击「仍要打开」。若系统误报「已损坏，无法打开」（系浏览器添加的隔离属性所致），确认 SHA-256 一致后可执行下方 <code>xattr</code> 命令清除隔离标记。",
+    "mg_s3_l2": "<strong>步骤 2 · 开启「输入监控」权限（全局打字必需）</strong>：打开<strong>「系统设置 → 隐私与安全性 → 输入监控」</strong>，勾选 <code>KuroCat</code>（若列表中没有，点左下角 <code>+</code> 从 <code>/Applications</code> 选中 <code>KuroCat.app</code> 添加），随后点击顶部菜单栏 KuroCat 图标选择<strong>「重启」</strong>即可立刻同步全局敲键。",
+    "mg_s3_l3": "<strong>步骤 3 · 按需开启「辅助功能」权限（可选增强）</strong>：若希望在浏览器/编辑器密码框获得更灵敏的自动闭眼与全屏应用识别，可在「系统设置 → 隐私与安全性 → 辅助功能」勾选 <code>KuroCat</code>；日常拍键仅需输入监控权限即可工作。",
+    "mg_s3_l4": "<strong>步骤 4 · 端内更新免重复授权技巧</strong>：始终从 <code>/Applications/KuroCat.app</code> 启动，并优先使用菜单栏<strong>「检查更新」</strong>完成原地升级。KuroCat 自 v1.4.3 起使用稳定签名证书，且端内更新经官方 GitHub <code>SHA256SUMS.txt</code> 与代码签名校验后原地替换，<strong>升级新版通常无需重新勾选输入监控权限</strong>。",
+    "mg_s3_note": "<strong>排障提示：</strong>如果升级 macOS 大版本或手动替换 App 后出现「列表里明明勾选了 KuroCat 但打字没反应」，请在「输入监控」列表中选中 KuroCat 点击左下角 <code>-</code> 号<strong>彻底移除</strong>，再点 <code>+</code> 重新添加 <code>/Applications/KuroCat.app</code> 并从菜单栏重启一次，macOS TCC 缓存即可刷新。",
+    "mg_s4_h": "4. macOS 专属进阶场景：多屏全屏、Option+穿透、听歌戴耳机与 v1.9.2 加固",
+    "mg_s4_p": "装好小猫并授予输入监控权限后，你可以在日常写代码、画画、听歌与直播中直接体验以下 macOS 专属打磨特性：",
+    "mg_s4_c1_tag": "多显示器 & 台前调度",
+    "mg_s4_c1_t": "全屏 App、Spaces 与 Stage Manager 自适应",
+    "mg_s4_c1_d": "支持混合分辨率双屏/多屏独立判断全屏状态（#51），切换副屏窗口不会误藏桌宠；配合 Stage Manager 台前调度与多桌面切换顺滑常驻，开启 <a href=\"/obs-guide/\">OBS 透明捕获</a> 时会自动暂停全屏隐藏防止直播画面消失。",
+    "mg_s4_c2_tag": "不挡代码 · 丝滑操控",
+    "mg_s4_c2_t": "Option + 拖动穿透 & 原生玻璃触控板模式",
+    "mg_s4_c2_d": "透明背景区域默认穿透；开启「完全鼠标穿透」防误触后，随时<strong>按住 <code>Option (⌥)</code> 键即可临时拖移、右键呼出菜单或双击缩放旋转</strong>。使用 MacBook 内置触控板或 Magic Trackpad 时，小猫会自动切换为玻璃触控板模式跟随指尖滑行。",
+    "mg_s4_c3_tag": "Now Playing 系统联动",
+    "mg_s4_c3_t": "听歌自动戴 2.5D 耳机（Apple Music / Spotify / 网易云）",
+    "mg_s4_c3_d": "内置原生 <code>mediaremote-adapter</code> 读取系统 Now Playing 状态，播放 <strong>Apple Music、Spotify、网易云音乐、QQ 音乐、汽水音乐及浏览器音乐</strong>时小猫自动戴上耳机并随节拍飘出音符；切停或关闭网页标签自动摘下，拎起拖拽期间耳机也会自然贴合不消失。",
+    "mg_s4_c4_tag": "{tag} 重点热修",
+    "mg_s4_c4_t": "修复自定义 v2 皮肤小鼠爪尖遮罩（#182）",
+    "mg_s4_c4_d": "<code>v1.9.1</code>（2026-12-19）起修复了 macOS 实机 <code>NSView</code> 加载工坊编辑器导出或 v2 皮肤时鼠标猫爪尖外侧出现异常倾斜矩形色块的裁剪问题，<code>v1.9.2</code>（{date}）进一步加固了顶头换肤唤醒时序与 OBS 隐藏桌面透明捕获视线校准，畅玩社区 <strong>142+ 款免费皮肤</strong>与 7 款沙箱 <code>.kuroplugin</code> 插件。",
+    "mg_cta_skins": "浏览 142+ 款免费猫咪皮肤 →",
+    "mg_cta_guide": "阅读皮肤与插件完全指南",
+    "mg_cta_obs": "查看 macOS OBS 直播教程",
+    "mg_faq_h": "5. macOS 安装与权限高频问答 FAQ",
+    "mg_foot_dl": "国内高速下载",
+    "mg_foot_skins": "皮肤与插件指南",
+    "mg_foot_changelog": "更新日志 ({tag})",
+    "mg_foot_obs": "OBS 直播指南",
+    "mg_foot_linux": "Linux / UOS 指南",
+    "mg_foot_sec": "安全与 SHA-256",
+    "mg_foot_ws": "皮肤工坊",
+    "mg_crumb_home": "KuroCat 官网",
+    "mg_crumb_page": "macOS 安装与权限配置指南",
+    "mg_howto_name": "如何在 macOS（Apple Silicon & Intel）上安装 KuroCat 并配置输入监控权限",
+    "mg_howto_desc": "通过官网高速直下或 Homebrew Cask 安装纯原生 Swift KuroCat 桌宠，完成 Gatekeeper 安全放行与输入监控权限授权。",
+    "mg_howto_steps": [
+      {
+        "name": "下载官方 macOS Universal 安装包或使用 Homebrew 安装",
+        "text": "前往 https://kurocat.cc/download/ 下载 KuroCat-macOS-universal.zip（仅 ~2 MB，原生支持 arm64 与 x86_64）解压后拖入 /Applications，或在终端执行 brew install --cask chanke17/tap/kurocat。"
+      },
+      {
+        "name": "首次打开完成 macOS Gatekeeper 放行",
+        "text": "在 /Applications 中右键 KuroCat.app 选择「打开」并确认；macOS Sequoia 15+ 若提示未验证，前往「系统设置 → 隐私与安全性」底部点击「仍要打开」。"
+      },
+      {
+        "name": "授予「输入监控」权限并从菜单栏重启",
+        "text": "打开「系统设置 → 隐私与安全性 → 输入监控」，勾选 KuroCat 后点击顶部菜单栏 KuroCat 图标选择「重启」，即可全局实时响应打字与快捷键动画。"
+      },
+      {
+        "name": "通过端内更新原地升级免重复授权",
+        "text": "后续在顶部菜单栏点击「检查更新」，KuroCat 会经官方 GitHub SHA256SUMS.txt 与代码签名校验后原地替换 /Applications/KuroCat.app，通常无需再次重新授予输入监控权限。"
+      }
+    ],
+    "mg_faq": [
+      [
+        "macOS 打开 KuroCat 提示「已损坏，无法打开」或「无法验证开发者」怎么办？",
+        "这是因为开源独立应用未购买商业公证，且浏览器下载文件会附带 com.apple.quarantine 隔离标记。请先核对本页与 GitHub Releases 的 SHA-256 一致，再右键 /Applications/KuroCat.app 选择「打开」（macOS 15+ 在「隐私与安全性」底部点「仍要打开」）；若仍提示已损坏，可在终端执行一次 xattr -dr com.apple.quarantine /Applications/KuroCat.app 即可安全放行。"
+      ],
+      [
+        "macOS 已经勾选了「输入监控」权限，为什么敲键盘小猫还是没反应？",
+        "常见原因有两个：① 修改权限后尚未从顶部菜单栏点击「重启」；② 曾经手动替换或移动过 App 导致 macOS TCC 权限条目绑定了旧路径。请将 KuroCat.app 固定放在 /Applications，在「隐私与安全性 → 输入监控」里选中旧条目点击左下角「-」删除，再点「+」重新添加并重启即可恢复。"
+      ],
+      [
+        "KuroCat 的 macOS 端内更新需要每次重新授权「输入监控」吗？",
+        "不需要。只要始终从 /Applications/KuroCat.app 运行并通过菜单栏「检查更新」升级，KuroCat 使用稳定证书签名并通过 GitHub 官方 SHA256SUMS.txt 与代码签名校验原地更新，升级后可平滑继承已授予的输入监控权限。"
+      ],
+      [
+        "支持 Apple Silicon（M1/M2/M3/M4）和 Intel Mac 吗？可以用 Homebrew 安装吗？",
+        "完全原生支持。官方安装包为 arm64 + x86_64 Universal Binary，纯 Swift + CoreGraphics 编写，压缩包约 2 MB，无需 Rosetta 2，不占 Dock。支持通过官方 Homebrew Tap 一键安装：brew install --cask chanke17/tap/kurocat。"
+      ],
+      [
+        "macOS 开启鼠标穿透后怎么拖动小猫或打开设置？支持台前调度和多屏吗？",
+        "开启「完全鼠标穿透」后，按住键盘上的 Option (⌥) 键即可临时抓起小猫原位拖动、双击缩放旋转或右键打开设置，也可以直接点击顶部菜单栏图标。KuroCat 原生适配多显示器混合分辨率、全屏 App、Spaces 与 Stage Manager 台前调度。"
+      ],
+      [
+        "macOS 听歌戴耳机支持哪些播放器？v1.9.1 修复了什么 macOS 问题？",
+        "基于系统 Now Playing（内置 mediaremote-adapter），自动联动 Apple Music、Spotify、网易云音乐、QQ 音乐、汽水音乐及浏览器音乐，播放即戴 2.5D 耳机、停播自动摘下。v1.9.1（2026-12-19）还专门修复了 macOS 加载工坊导出或 v2 自定义皮肤时鼠标猫爪尖外侧出现倾斜矩形色块的裁剪问题（#182）。"
+      ],
+      [
+        "v1.9.2「顶头切换猫咪（Head-Bump Skin Swap）」是如何工作的？睡着时换肤会被打断吗？",
+        "切换标准猫咪皮肤时，新猫会从左侧滑入并轻轻顶走右侧旧猫，旧猫保留切换瞬间的瞳色平滑淡出（约 2 秒；可在「设置 → 互动与系统 → 动作与气泡细节微调」随时开关，小豆泥/大比格与手柄姿态保持即时切换）。v1.9.2（#151）在启动换肤时同步重置卧姿 lieIntensity 并锁定独立唤醒计时器（换肤期间锁定 idleSeconds = 0），同时在隐藏或息屏切肤时主动刷新易失渲染缓存，彻底杜绝猫咪在熟睡或闲置状态切肤次帧再次入睡或趴着顶头；搭配「换肤剧场（skin-swap-theater）」插件还可叠加丝绒幕布转场。"
+      ],
+      [
+        "在 macOS 上导入了很多自定义皮肤，如何快速搜索、批量删除并保护内置猫？",
+        "将最多 16 个 .kurocat 猫咪皮肤或 .kurokb 键盘主题直接拖到桌面小猫身上即可一步安装。收藏较多时，点击菜单栏图标或右键小猫打开「设置 → 外观与声音」，点击皮肤行右侧的「批量管理…」弹出 macOS 原生 Sheet 管理窗，支持按名称实时过滤、全选/清空与一键批量删除自定义皮肤（4 款经典内置猫自动受保护不可误删）；也可前往皮肤工坊免费领取 v1.9.2 官方复刻的经典默认狸花猫（ https://workshop.kurocat.cc/skins/classic-default-tabby/ ）。"
+      ]
+    ]
+  },
+  "en": {
+    "mg_title": "KuroCat macOS Setup & Accessibility Guide | Native Apple Silicon Pet",
+    "mg_desc": "Official macOS setup guide for KuroCat v1.9.2: ~2 MB pure Swift Universal Binary (Apple Silicon & Intel), direct .zip vs Homebrew Cask install, Gatekeeper approval, Input Monitoring & Accessibility permissions, zero-regrant in-app updates, Stage Manager, music headphones & latest fixes.",
+    "mg_keywords": "KuroCat macOS,macOS desktop cat pet,Apple Silicon typing cat,macOS Input Monitoring permission,macOS Accessibility desktop pet,Homebrew cask kurocat,macOS Gatekeeper app damaged fix,native Swift desktop pet",
+    "mg_canonical": "https://kurocat.cc/en/macos-guide/",
+    "mg_site_name": "KuroCat Official Website",
+    "mg_og_alt": "KuroCat native macOS Apple Silicon & Intel setup and permissions guide",
+    "mg_brand_aria": "Back to KuroCat Official Website",
+    "mg_brand_label": "KuroCat Official",
+    "mg_nav_home": "Home",
+    "mg_nav_dl": "Downloads",
+    "mg_nav_mac": "macOS Guide",
+    "mg_nav_skins": "Skins & Plugins",
+    "mg_nav_changelog": "Changelog",
+    "mg_nav_obs": "OBS Guide",
+    "mg_nav_sec": "Security",
+    "mg_lang_href": "/macos-guide/",
+    "mg_kicker": "macOS 11+ Native Guide · Updated for {tag} ({date})",
+    "mg_h1": "KuroCat macOS Setup, Gatekeeper & Permissions Guide",
+    "mg_lead_html": "<strong>KuroCat</strong> (official site <code>kurocat.cc</code>) is a 100% pure-native 2.5D typing cat pet for macOS written in <strong>Swift + CoreGraphics</strong>. Its <strong>Universal Binary (arm64 + x86_64)</strong> zip is only ~<strong>{mac_size}</strong> with zero Electron and zero Rosetta overhead. Follow this guide to install via direct download or Homebrew, clear Gatekeeper, enable Input Monitoring, and keep permissions across in-app updates.",
+    "mg_toc_aria": "Table of contents",
+    "mg_toc_1": "01. Native Universal Build",
+    "mg_toc_2": "02. Direct .zip vs Homebrew",
+    "mg_toc_3": "03. Gatekeeper & Input Monitoring",
+    "mg_toc_4": "04. Multi-Display, Music & v1.9.2 Fixes",
+    "mg_toc_5": "05. Troubleshooting FAQ",
+    "mg_stats_aria": "macOS native highlights",
+    "mg_stat_1": "Pure Swift Universal .zip size",
+    "mg_stat_2": "Native Apple Silicon & Intel",
+    "mg_stat_3": "Head-bump swap & OBS gaze fixes",
+    "mg_stat_4": "Keystrokes logged or uploaded",
+    "mg_s1_h": "1. Pure-Native Universal Binary (Zero Electron, Zero Rosetta)",
+    "mg_s1_p": "Unlike webview-wrapped desktop pets that consume hundreds of megabytes of RAM and drain MacBook battery, KuroCat for macOS is written directly against <strong>Swift, AppKit, and CoreGraphics</strong>. One Universal Binary runs natively on Apple Silicon (M1–M4 <code>arm64</code>) and Intel Macs (<code>x86_64</code>) on macOS 11 Big Sur and newer.",
+    "mg_s1_c1_tag": "Menu Bar Resident",
+    "mg_s1_c1_t": "~2 MB Footprint, No Dock Clutter, Power-Aware FPS",
+    "mg_s1_c1_d": "KuroCat lives quietly in the top menu bar without taking a Dock icon or Command+Tab slot. Since <code>v1.9.0</code>, transparent canvas margins tightened to <code>64pt</code> to prevent stray clicks, and the cat curls up into low-FPS sleep (30 / 20 / 10 fps) when idle.",
+    "mg_s1_c2_tag": "Hardware NKRO · Local RAM Only",
+    "mg_s1_c2_t": "IOHIDManager Input with Secure Event Password Privacy",
+    "mg_s1_c2_d": "Uses native macOS <code>IOHIDManager</code> and <code>CGEventTap</code> for full-NKRO key tapping and gaming WASD holds. Keystrokes stay strictly in local RAM, and Secure Event Input automatically makes the cat close its eyes on password fields.",
+    "mg_s2_h": "2. Two Official Install Methods: Direct .zip vs Homebrew Cask",
+    "mg_s2_p": "Always install from <strong>kurocat.cc</strong>, official GitHub Releases, or the official Homebrew Tap:",
+    "mg_s2_m1_tag": "Option A · Direct Download",
+    "mg_s2_m1_t": "Fast Official .zip to /Applications",
+    "mg_s2_m1_l1": "Download <code>{mac_file}</code> below (byte-identical to the GitHub Actions CI release).",
+    "mg_s2_m1_l2": "Unzip and <strong>drag <code>KuroCat.app</code> into <code>/Applications</code></strong> before launching so macOS binds permissions to a stable path.",
+    "mg_s2_m1_l3": "Optionally verify the download in Terminal against our <a href=\"/en/security/\">official SHA-256 checksum page</a>:",
+    "mg_s2_m2_tag": "Option B · Homebrew Cask",
+    "mg_s2_m2_t": "Install via Official Homebrew Tap",
+    "mg_s2_m2_d": "Install directly into <code>/Applications</code> with our maintained tap (<code>chanke17/homebrew-tap</code>):",
+    "mg_s2_m2_up": "Upgrade anytime via the menu bar updater or Homebrew:",
+    "mg_dl_direct": "Direct Download macOS Universal",
+    "mg_dl_center": "Open Full Download Center",
+    "mg_dl_gh": "GitHub Releases Backup ↗",
+    "mg_s3_h": "3. Gatekeeper Approval, Input Monitoring & Zero-Regrant Updates",
+    "mg_s3_p": "Because KuroCat is a free open-source indie project without paid commercial notarization, macOS asks for one-time Gatekeeper approval and explicit Input Monitoring permission:",
+    "mg_s3_l1": "<strong>Step 1 · Clear Gatekeeper on First Launch</strong>: Right-click <code>/Applications/KuroCat.app</code> → choose <strong>Open</strong> and confirm. On macOS Sequoia 15+, click Done if blocked, then open <strong>System Settings → Privacy &amp; Security</strong> and click <strong>Open Anyway</strong> at the bottom. If macOS says the app is “damaged” due to the browser quarantine flag, verify the SHA-256 first and clear quarantine with the single <code>xattr</code> command below.",
+    "mg_s3_l2": "<strong>Step 2 · Grant Input Monitoring (Required for Global Typing)</strong>: Open <strong>System Settings → Privacy &amp; Security → Input Monitoring</strong>, toggle on <code>KuroCat</code> (or click <code>+</code> to add <code>/Applications/KuroCat.app</code>), then click the KuroCat menu bar icon and choose <strong>Restart</strong>.",
+    "mg_s3_l3": "<strong>Step 3 · Optional Accessibility Permission</strong>: Basic typing only needs Input Monitoring. Enabling <code>KuroCat</code> under <strong>Privacy &amp; Security → Accessibility</strong> adds enhanced password-field detection and fullscreen window awareness.",
+    "mg_s3_l4": "<strong>Step 4 · In-App Updates Without Re-Granting Permissions</strong>: Always keep <code>KuroCat.app</code> in <code>/Applications</code> and update via menu bar <strong>Check for Updates</strong>. KuroCat uses a stable signing identity (since v1.4.3) and verifies official GitHub <code>SHA256SUMS.txt</code> + designated code-signing requirements before replacing the app in place, preserving your existing TCC permissions.",
+    "mg_s3_note": "<strong>Quick fix if typing stops after a macOS upgrade:</strong> In <em>Input Monitoring</em>, select <code>KuroCat</code>, click the <code>-</code> button to remove the stale TCC entry completely, add <code>/Applications/KuroCat.app</code> back with <code>+</code>, and restart KuroCat from the menu bar.",
+    "mg_s4_h": "4. macOS Features: Multi-Monitor, Option+Drag, Music Headphones & v1.9.2 Fixes",
+    "mg_s4_p": "Once permissions are enabled, KuroCat integrates smoothly with your daily macOS workflow:",
+    "mg_s4_c1_tag": "Multi-Display & Stage Manager",
+    "mg_s4_c1_t": "Fullscreen Apps, Spaces & Stage Manager Floating",
+    "mg_s4_c1_d": "Per-display fullscreen detection handles mixed-DPI external monitors cleanly (#51). KuroCat floats smoothly across Spaces and Stage Manager, and automatically pauses fullscreen auto-hide while <a href=\"/en/obs-guide/\">OBS Transparent Capture</a> is active.",
+    "mg_s4_c2_tag": "Zero Distraction Control",
+    "mg_s4_c2_t": "Option+Drag Click-Through & Glass Trackpad Mode",
+    "mg_s4_c2_d": "Transparent areas pass clicks through automatically. Even with <strong>Full Click-Through</strong> enabled, hold <strong><code>Option (⌥)</code></strong> anytime to drag the cat in place, double-click to resize/rotate, or right-click Settings. On MacBook or Magic Trackpad, the cat automatically switches to a glass trackpad pose.",
+    "mg_s4_c3_tag": "System Now Playing",
+    "mg_s4_c3_t": "Auto Headphones for Apple Music, Spotify & NetEase",
+    "mg_s4_c3_d": "Powered by the bundled native <code>mediaremote-adapter</code>, KuroCat reads macOS Now Playing state to slip on 2.5D headphones with floating notes whenever <strong>Apple Music, Spotify, NetEase Cloud Music, or browser audio</strong> plays — and takes them off automatically on pause or tab close (#130).",
+    "mg_s4_c4_tag": "{tag} Hotfix",
+    "mg_s4_c4_t": "Fixed Custom v2 Skin Paw-Tip Mask on macOS (#182)",
+    "mg_s4_c4_d": "<code>v1.9.1</code> fixed a CoreGraphics DisplayList paw-tip clipping bug for Workshop-exported/v2 custom skins, and <code>v1.9.2</code> ({date}) further hardened head-bump skin swap wake timing (#151) and OBS Hide-Desktop gaze &amp; click-through behavior (#89) across all <strong>142+ community skins</strong> and 7 sandboxed <code>.kuroplugin</code> add-ons.",
+    "mg_cta_skins": "Browse 142+ Free Cat Skins →",
+    "mg_cta_guide": "Read Skins & Plugins Guide",
+    "mg_cta_obs": "Read OBS Streaming Guide",
+    "mg_faq_h": "5. macOS Setup & Troubleshooting FAQ",
+    "mg_foot_dl": "Download Center",
+    "mg_foot_skins": "Skins & Plugins Guide",
+    "mg_foot_changelog": "Changelog ({tag})",
+    "mg_foot_obs": "OBS Guide",
+    "mg_foot_linux": "Linux Guide",
+    "mg_foot_sec": "Security & SHA-256",
+    "mg_foot_ws": "Skin Workshop",
+    "mg_crumb_home": "KuroCat Official",
+    "mg_crumb_page": "macOS Setup & Permissions Guide",
+    "mg_howto_name": "How to Install KuroCat on macOS (Apple Silicon & Intel) and Enable Input Monitoring",
+    "mg_howto_desc": "Install the pure-native Swift Universal Binary of KuroCat via direct download or Homebrew Cask, approve Gatekeeper, and configure Input Monitoring permissions.",
+    "mg_howto_steps": [
+      {
+        "name": "Install KuroCat Universal Binary via .zip or Homebrew",
+        "text": "Download KuroCat-macOS-universal.zip (~2 MB, native arm64 & x86_64) from https://kurocat.cc/en/download/ and drag KuroCat.app into /Applications, or run brew install --cask chanke17/tap/kurocat."
+      },
+      {
+        "name": "Approve Gatekeeper on First Launch",
+        "text": "Right-click /Applications/KuroCat.app, choose Open, and confirm. On macOS Sequoia 15+, open System Settings → Privacy & Security and click Open Anyway at the bottom if prompted."
+      },
+      {
+        "name": "Enable Input Monitoring and Restart from the Menu Bar",
+        "text": "Open System Settings → Privacy & Security → Input Monitoring, enable KuroCat, and click Restart from the KuroCat top menu bar icon so global keystrokes animate the cat."
+      },
+      {
+        "name": "Use In-App Updates to Keep Permissions Intact",
+        "text": "Run Check for Updates from the menu bar to verify official GitHub SHA256SUMS.txt and code-signing requirements and update /Applications/KuroCat.app in place without re-granting permissions."
+      }
+    ],
+    "mg_faq": [
+      [
+        "How do I fix macOS saying KuroCat is “damaged” or from an “unverified developer”?",
+        "As a free open-source indie app without paid Apple notarization, browser downloads carry the com.apple.quarantine attribute. Verify the SHA-256 hash against GitHub Releases, then right-click /Applications/KuroCat.app → Open (or click Open Anyway in System Settings → Privacy & Security on macOS 15+). If macOS still reports it as damaged, run xattr -dr com.apple.quarantine /Applications/KuroCat.app once in Terminal."
+      ],
+      [
+        "Why does typing not animate KuroCat even though Input Monitoring is toggled on?",
+        "Two common causes: (1) KuroCat was not restarted from the top menu bar after enabling the toggle, or (2) moving/replacing the app left a stale macOS TCC entry. Keep KuroCat.app in /Applications, select KuroCat in Privacy & Security → Input Monitoring, click '-' to remove it completely, re-add /Applications/KuroCat.app with '+', and restart from the menu bar."
+      ],
+      [
+        "Do I have to re-grant Input Monitoring after every KuroCat update on macOS?",
+        "No. Keeping KuroCat.app in /Applications and updating via Check for Updates in the menu bar replaces the bundle in place after verifying official GitHub SHA256SUMS.txt and the stable signing identity, so macOS preserves your existing Input Monitoring permission."
+      ],
+      [
+        "Does KuroCat run natively on Apple Silicon (M1–M4) and Intel Macs? Can I use Homebrew?",
+        "Yes. KuroCat ships as a ~2 MB pure Swift + CoreGraphics Universal Binary (arm64 + x86_64) requiring zero Rosetta 2 and zero Electron, living in the menu bar instead of the Dock. You can install it via Homebrew with: brew install --cask chanke17/tap/kurocat."
+      ],
+      [
+        "How do I drag or configure KuroCat with click-through enabled on macOS?",
+        "Hold the Option (⌥) key to temporarily drag, double-click to resize/rotate, or right-click Settings even while Full Click-Through is active, or use the top menu bar icon anytime. KuroCat also supports mixed-DPI multi-monitor setups, Spaces, and Stage Manager."
+      ],
+      [
+        "Which music apps trigger headphones on macOS, and what did v1.9.1 fix?",
+        "KuroCat uses a bundled native mediaremote-adapter to read macOS Now Playing state, automatically putting on 2.5D headphones for Apple Music, Spotify, NetEase Cloud Music, and browser audio, and removing them when paused. v1.9.1 (2026-12-19) also fixed a CoreGraphics DisplayList paw-tip texture clipping bleed (#182) for Workshop-exported and v2 custom skins on macOS."
+      ],
+      [
+        "How does v1.9.2 Head-Bump Skin Swap work on macOS, and does switching while asleep interrupt it?",
+        "When switching standard cat skins, the new cat slides in from the left, bumps the previous cat out to the right (keeping a snapshot of the old cat's eye color), and finishes in ~2 seconds (toggleable under Settings → Interaction & System → Detail Tweaks; Xiao Douni, Beagle, and gamepad poses switch instantaneously). In v1.9.2 (#151), starting a swap resets lie/sleep intensity, locks an independent idle-wake timer (idleSeconds = 0 during the transition), and refreshes stale volatile render caches even if swapped while hidden or display-asleep—preventing sleeping cats from nodding back off mid-bump."
+      ],
+      [
+        "How do I manage, search, or bulk-delete dozens of custom skins on macOS?",
+        "Drag up to 16 .kurocat cat skins or .kurokb keyboard themes straight onto the desktop cat to install them. When your collection grows, open Settings → Appearance & Sound from the menu bar or right-click menu and click Batch Manage… to open a native macOS sheet with live keyword filtering, Select All/Clear, and multi-select bulk deletion (the 4 built-in cats remain protected). You can also download the v1.9.2 official Classic Default Tabby revival at https://workshop.kurocat.cc/skins/classic-default-tabby/ ."
+      ]
+    ]
+  }
+}

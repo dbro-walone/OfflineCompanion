@@ -1,0 +1,15 @@
+# Created for microsoft/winget-pkgs (schema 1.28.0)
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: chanke17.KuroCat
+PackageVersion: 1.9.0
+InstallerType: portable
+Commands:
+- kurocat
+ReleaseDate: 2026-12-18
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/chanke17/KuroCat/releases/download/v1.9.0/KuroCat-Windows-x64.exe
+  InstallerSha256: CA864CF31102A7DC67EF0FC71A2914FA59D9D169CF62738F35805EF2A307BD4B
+ManifestType: installer
+ManifestVersion: 1.28.0

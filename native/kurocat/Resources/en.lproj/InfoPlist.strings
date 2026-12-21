@@ -1,0 +1,2 @@
+/* Shown by macOS when asking for Input Monitoring permission. */
+"NSInputMonitoringUsageDescription" = "KuroCat needs Input Monitoring permission to see your keyboard and mouse presses while you type and play games. Input is only used locally to animate the desktop pet and is never recorded or uploaded.";

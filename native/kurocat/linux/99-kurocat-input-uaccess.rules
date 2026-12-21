@@ -1,0 +1,15 @@
+# ---------------------------------------------------------------------------
+# 允许「当前活动会话的登录用户」读取本机输入设备（键盘 / 鼠标）。
+#
+# 用途：Wayland 会话下合成器独占物理输入，桌面宠物类应用（如 KuroCat）
+#       若只走 XInput2，仅在 X11/XWayland 客户端获得焦点时才能收到事件；
+#       本规则让应用可以通过 evdev（/dev/input/event*）读取全局输入。
+#
+# 授权模型：TAG+="uaccess" 由 systemd-logind 在会话建立时下发 ACL
+#           （user:<uid>:rw-），注销 / 切换用户即回收。
+# 安全边界：不使用 MODE="0666"，不授权 others，不修改设备节点属主，
+#           不引入任何 setuid 组件。
+# 回滚：删除本文件后执行 udevadm control --reload-rules && udevadm trigger
+#       --subsystem-match=input，然后重新登录。
+# ---------------------------------------------------------------------------
+SUBSYSTEM=="input", KERNEL=="event*", TAG+="uaccess"

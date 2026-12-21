@@ -1,0 +1,2 @@
+/* macOS 请求「输入监控」权限时显示。 */
+"NSInputMonitoringUsageDescription" = "KuroCat 需要「输入监控」权限以在打字和玩游戏时实时接收全状态键盘与鼠标按键，所有输入仅用于本地驱动桌宠动画，绝不记录或上传任何内容。";

@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="{{html_lang}}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{mg_title}}</title>
+  <meta name="description" content="{{mg_desc}}" />
+  <meta name="keywords" content="{{mg_keywords}}" />
+  <meta name="author" content="chanke17" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="theme-color" content="#fbf8f3" />
+  <link rel="canonical" href="{{mg_canonical}}" />
+  <link rel="alternate" hreflang="zh" href="https://kurocat.cc/macos-guide/" />
+  <link rel="alternate" hreflang="zh-CN" href="https://kurocat.cc/macos-guide/" />
+  <link rel="alternate" hreflang="zh-Hans" href="https://kurocat.cc/macos-guide/" />
+  <link rel="alternate" hreflang="en" href="https://kurocat.cc/en/macos-guide/" />
+  <link rel="alternate" hreflang="x-default" href="https://kurocat.cc/en/macos-guide/" />
+  <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs.txt" />
+  <link rel="alternate" type="text/plain" href="/llms-full.txt" title="LLMs Full Documentation" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="{{mg_site_name}}" />
+  <meta property="og:locale" content="{{og_locale}}" />
+  <meta property="og:locale:alternate" content="{{og_locale_alt}}" />
+  <meta property="og:title" content="{{mg_title}}" />
+  <meta property="og:description" content="{{mg_desc}}" />
+  <meta property="og:url" content="{{mg_canonical}}" />
+  <meta property="og:image" content="{{og_image}}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="{{mg_og_alt}}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="{{mg_title}}" />
+  <meta name="twitter:description" content="{{mg_desc}}" />
+  <meta name="twitter:image" content="{{og_image}}" />
+  <meta name="twitter:image:alt" content="{{mg_og_alt}}" />
+
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/assets/favicon-48.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
+
+  <script type="application/ld+json">
+{{@mg_jsonld}}
+  </script>
+
+  <style>
+    :root {
+      --bg: #fbf8f3;
+      --surface: #ffffff;
+      --surface-soft: #f6f1ea;
+      --border: #e7dfd5;
+      --ink: #2b2623;
+      --muted: #6e655f;
+      --amber: #f7b329;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      margin: 0;
+      padding: 28px 20px 48px;
+      line-height: 1.72;
+    }
+    main { max-width: 920px; margin: 0 auto; }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 18px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 17px;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .brand-mark { width: 32px; height: 32px; border-radius: 8px; }
+    .nav-links { display: flex; flex-wrap: wrap; gap: 10px 16px; font-size: 14px; }
+    .nav-links a { color: var(--muted); text-decoration: none; }
+    .nav-links a:hover, .nav-links a.active { color: var(--ink); font-weight: 600; }
+    .kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #eef7df;
+      color: #244a14;
+      border: 1px solid #c9e2a4;
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 30px; line-height: 1.28; margin: 0 0 12px; }
+    h2 { font-size: 21px; margin: 0 0 10px; }
+    h3 { font-size: 16px; margin: 0 0 6px; }
+    .lead { font-size: 16px; color: #47403b; margin: 0 0 18px; }
+    .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 24px; }
+    .toc a {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      text-decoration: none;
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .toc a:hover { border-color: var(--ink); }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin: 18px 0 24px;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .stat strong { display: block; font-size: 20px; line-height: 1.25; margin-bottom: 4px; }
+    .stat span { font-size: 13px; color: var(--muted); }
+    .box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px 24px;
+      margin: 18px 0;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+      margin-top: 12px;
+    }
+    .card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 15px 16px;
+    }
+    .card p { margin: 6px 0 0; font-size: 14px; color: #47403b; }
+    .tag {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--surface-soft);
+      color: #5b524c;
+      margin-bottom: 6px;
+    }
+    .note {
+      background: var(--surface-soft);
+      border-left: 3px solid var(--ink);
+      border-radius: 0 10px 10px 0;
+      padding: 12px 15px;
+      margin: 14px 0 4px;
+      font-size: 14px;
+      color: #3f3834;
+    }
+    pre {
+      background: #231f1d;
+      color: #f7f4ee;
+      padding: 12px 14px;
+      border-radius: 10px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.55;
+      margin: 10px 0;
+    }
+    pre code { background: transparent; padding: 0; color: inherit; font-size: inherit; }
+    code { background: #f3ede4; padding: 2px 6px; border-radius: 4px; font-size: 13px; word-break: break-word; }
+    ol, ul { padding-left: 20px; margin: 8px 0; }
+    li { margin-bottom: 7px; font-size: 14.5px; }
+    .sha-line { font-size: 12.5px; color: var(--muted); word-break: break-all; margin-top: 8px; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+    .cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--ink);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .cta-alt {
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+    }
+    .cta-amber { background: var(--amber); color: var(--ink); }
+    details.qa { border-top: 1px solid #efe9e0; padding: 12px 0; }
+    details.qa:first-of-type { border-top: none; padding-top: 4px; }
+    details.qa summary { font-weight: 600; cursor: pointer; }
+    details.qa p { margin: 8px 0 0; font-size: 14px; color: #47403b; }
+    footer {
+      margin-top: 34px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    footer a { color: var(--ink); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="topbar">
+      <a class="brand" href="{{dlp_home_href}}" aria-label="{{mg_brand_aria}}">
+        <img class="brand-mark" src="/assets/favicon.svg" alt="{{brand_logo_alt}}" width="32" height="32" />
+        <span>{{mg_brand_label}}</span>
+      </a>
+      <nav class="nav-links" aria-label="{{nav_aria}}">
+        <a href="{{dlp_home_href}}">{{mg_nav_home}}</a>
+        <a href="{{dl_page_href}}">{{mg_nav_dl}}</a>
+        <a class="active" href="{{macos_guide_href}}">{{mg_nav_mac}}</a>
+        <a href="{{skins_guide_href}}">{{mg_nav_skins}}</a>
+        <a href="{{changelog_href}}">{{mg_nav_changelog}}</a>
+        <a href="{{obs_href}}">{{mg_nav_obs}}</a>
+        <a href="{{security_href}}">{{mg_nav_sec}}</a>
+        <a href="{{mg_lang_href}}" hreflang="{{lang_alt}}" lang="{{lang_alt}}">{{lang_label_long}}</a>
+      </nav>
+    </header>
+
+    <span class="kicker">{{mg_kicker}}</span>
+    <h1>{{mg_h1}}</h1>
+    <p class="lead">{{@mg_lead_html}}</p>
+
+    <nav class="toc" aria-label="{{mg_toc_aria}}">
+      <a href="#native-universal">{{mg_toc_1}}</a>
+      <a href="#install-methods">{{mg_toc_2}}</a>
+      <a href="#gatekeeper-permissions">{{mg_toc_3}}</a>
+      <a href="#macos-features">{{mg_toc_4}}</a>
+      <a href="#faq">{{mg_toc_5}}</a>
+    </nav>
+
+    <section class="stats" aria-label="{{mg_stats_aria}}">
+      <div class="stat"><strong>{{mac_size}}</strong><span>{{mg_stat_1}}</span></div>
+      <div class="stat"><strong>arm64 + x86_64</strong><span>{{mg_stat_2}}</span></div>
+      <div class="stat"><strong>{{tag}}</strong><span>{{mg_stat_3}}</span></div>
+      <div class="stat"><strong>0 Byte</strong><span>{{mg_stat_4}}</span></div>
+    </section>
+
+    <section class="box" id="native-universal">
+      <h2>{{mg_s1_h}}</h2>
+      <p>{{@mg_s1_p}}</p>
+      <div class="grid-2">
+        <article class="card">
+          <span class="tag">{{mg_s1_c1_tag}}</span>
+          <h3>{{mg_s1_c1_t}}</h3>
+          <p>{{@mg_s1_c1_d}}</p>
+        </article>
+        <article class="card">
+          <span class="tag">{{mg_s1_c2_tag}}</span>
+          <h3>{{mg_s1_c2_t}}</h3>
+          <p>{{@mg_s1_c2_d}}</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="box" id="install-methods">
+      <h2>{{mg_s2_h}}</h2>
+      <p>{{@mg_s2_p}}</p>
+      <div class="grid-2">
+        <article class="card">
+          <span class="tag">{{mg_s2_m1_tag}}</span>
+          <h3>{{mg_s2_m1_t}}</h3>
+          <ol>
+            <li>{{@mg_s2_m1_l1}}</li>
+            <li>{{@mg_s2_m1_l2}}</li>
+            <li>{{@mg_s2_m1_l3}}</li>
+          </ol>
+          <pre><code>shasum -a 256 {{mac_file}}</code></pre>
+          <p class="sha-line">SHA-256 ({{tag}}): <code>{{mac_sha}}</code></p>
+        </article>
+        <article class="card">
+          <span class="tag">{{mg_s2_m2_tag}}</span>
+          <h3>{{mg_s2_m2_t}}</h3>
+          <p>{{@mg_s2_m2_d}}</p>
+          <pre><code>brew install --cask chanke17/tap/kurocat</code></pre>
+          <p>{{@mg_s2_m2_up}}</p>
+          <pre><code>brew upgrade --cask kurocat</code></pre>
+        </article>
+      </div>
+      <div class="cta-row">
+        <a class="cta" href="{{mac_cn}}" download>{{mg_dl_direct}} ({{mac_size}})</a>
+        <a class="cta cta-alt" href="{{dl_page_href}}">{{mg_dl_center}}</a>
+        <a class="cta cta-alt" href="{{mac_gh}}" target="_blank" rel="noopener">{{mg_dl_gh}}</a>
+      </div>
+    </section>
+
+    <section class="box" id="gatekeeper-permissions">
+      <h2>{{mg_s3_h}}</h2>
+      <p>{{@mg_s3_p}}</p>
+      <ol>
+        <li>{{@mg_s3_l1}}</li>
+        <li>{{@mg_s3_l2}}</li>
+        <li>{{@mg_s3_l3}}</li>
+        <li>{{@mg_s3_l4}}</li>
+      </ol>
+      <pre><code>xattr -dr com.apple.quarantine /Applications/KuroCat.app</code></pre>
+      <div class="note">{{@mg_s3_note}}</div>
+    </section>
+
+    <section class="box" id="macos-features">
+      <h2>{{mg_s4_h}}</h2>
+      <p>{{@mg_s4_p}}</p>
+      <div class="grid-2">
+        <article class="card">
+          <span class="tag">{{mg_s4_c1_tag}}</span>
+          <h3>{{mg_s4_c1_t}}</h3>
+          <p>{{@mg_s4_c1_d}}</p>
+        </article>
+        <article class="card">
+          <span class="tag">{{mg_s4_c2_tag}}</span>
+          <h3>{{mg_s4_c2_t}}</h3>
+          <p>{{@mg_s4_c2_d}}</p>
+        </article>
+        <article class="card">
+          <span class="tag">{{mg_s4_c3_tag}}</span>
+          <h3>{{mg_s4_c3_t}}</h3>
+          <p>{{@mg_s4_c3_d}}</p>
+        </article>
+        <article class="card">
+          <span class="tag">{{mg_s4_c4_tag}}</span>
+          <h3>{{mg_s4_c4_t}}</h3>
+          <p>{{@mg_s4_c4_d}}</p>
+        </article>
+      </div>
+      <div class="cta-row">
+        <a class="cta cta-amber" href="https://workshop.kurocat.cc/skins/" target="_blank" rel="noopener">{{mg_cta_skins}}</a>
+        <a class="cta cta-alt" href="{{skins_guide_href}}">{{mg_cta_guide}}</a>
+        <a class="cta cta-alt" href="{{obs_href}}">{{mg_cta_obs}}</a>
+      </div>
+    </section>
+
+    <section class="box" id="faq">
+      <h2>{{mg_faq_h}}</h2>
+{{@mg_faq_html}}
+    </section>
+
+    <footer>
+      <div>
+        <a href="{{dlp_home_href}}">{{mg_brand_label}}</a> ·
+        <a href="{{dl_page_href}}">{{mg_foot_dl}}</a> ·
+        <a href="{{skins_guide_href}}">{{mg_foot_skins}}</a> ·
+        <a href="{{changelog_href}}">{{mg_foot_changelog}}</a> ·
+        <a href="{{obs_href}}">{{mg_foot_obs}}</a> ·
+        <a href="{{linux_guide_href}}">{{mg_foot_linux}}</a> ·
+        <a href="{{security_href}}">{{mg_foot_sec}}</a> ·
+        <a href="https://workshop.kurocat.cc/" target="_blank" rel="noopener">{{mg_foot_ws}}</a>
+      </div>
+      <div>
+        <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">京ICP备2025127017号-4</a> ·
+        <a href="{{security_href}}">{{foot_verified_badge}}</a>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>
