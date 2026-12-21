@@ -15,7 +15,6 @@
 #include <mmsystem.h>
 #include <xinput.h>
 #include <shellapi.h>
-#include <winhttp.h>
 // MSVC's GDI+ headers call unqualified min()/max() inside inline helpers; NOMINMAX
 // removes the macros, so the std overloads must be visible before <gdiplus.h>.
 #include <algorithm>
@@ -55,7 +54,6 @@ __CRT_UUID_DECL(IAudioMeterInformation, 0xc02216f6, 0x8c67, 0x4b5b,
 #include <mutex>
 #include <condition_variable>
 #include "KeyMap.hpp"
-#include "../../shared/UpdateVerify.hpp"
 #include "../../shared/ObsGaze.hpp"
 #include "InputEngine.hpp"
 #include "CatPhysics.hpp"
@@ -67,7 +65,6 @@ __CRT_UUID_DECL(IAudioMeterInformation, 0xc02216f6, 0x8c67, 0x4b5b,
 #include "../../shared/MusicPlayers.hpp"
 #include "../../shared/PluginRuntime.hpp"
 #include "../../shared/AssetDrop.hpp"
-#include "../../shared/RewardQrPng.hpp"
 #include "PluginOverlay.hpp"
 #include "Smtc.hpp"
 
@@ -75,15 +72,6 @@ __CRT_UUID_DECL(IAudioMeterInformation, 0xc02216f6, 0x8c67, 0x4b5b,
 #define AUDCLNT_S_NO_SINGLE_PROCESS static_cast<HRESULT>(0x0889000DL)
 #endif
 
-#ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
-#define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
-#endif
-#ifndef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_1
-#define WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_1 0x00000200
-#endif
-#ifndef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2
-#define WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 0x00000800
-#endif
 #ifndef WM_DPICHANGED
 #define WM_DPICHANGED 0x02E0
 #endif
@@ -94,7 +82,6 @@ __CRT_UUID_DECL(IAudioMeterInformation, 0xc02216f6, 0x8c67, 0x4b5b,
 #pragma comment(lib, "hid.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "advapi32.lib")
-#pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "wtsapi32.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "winmm.lib")
@@ -102,26 +89,15 @@ __CRT_UUID_DECL(IAudioMeterInformation, 0xc02216f6, 0x8c67, 0x4b5b,
 namespace {
 
 constexpr const wchar_t* APP_VERSION = L"1.9.2";
-constexpr const wchar_t* VERSION_PROP = L"KuroCatVersion"; // set on the tray owner window so newer builds can take over older ones
-constexpr const wchar_t* TRAY_OWNER_CLASS = L"KuroCatTrayOwnerClass";
-constexpr const wchar_t* OVERLAY_CLASS = L"KuroCatOverlayWindowClass";
+constexpr const wchar_t* VERSION_PROP = L"OfflineCompanionNativeVersion"; // set on the tray owner window so newer builds can take over older ones
+constexpr const wchar_t* TRAY_OWNER_CLASS = L"OfflineCompanionNativeTrayOwnerClass";
+constexpr const wchar_t* OVERLAY_CLASS = L"OfflineCompanionNativeOverlayWindowClass";
 constexpr double FRAME_INTERVAL = 1.0 / 60.0;
-// Release page shown when an update cannot be installed automatically. The in-app updater only
-// installs an exe whose SHA-256 matches the digest GitHub publishes for the release asset
-// (see shared/UpdateVerify.hpp); the kurocat.cc mirror is just a faster place to fetch the same bytes.
-constexpr const wchar_t* UPDATE_PAGE_URL = L"https://github.com/chanke17/KuroCat/releases/latest";
-constexpr const wchar_t* UPDATE_MIRROR_PAGE_URL = L"https://kurocat.cc/download/";
-constexpr const char* UPDATE_ASSET_NAME = "KuroCat-Windows-x64.exe";
-constexpr size_t UPDATE_MAX_SHA256SUMS_BYTES = 64u * 1024u;
-constexpr size_t UPDATE_MAX_DOWNLOAD_BYTES = 256u * 1024u * 1024u;
 constexpr UINT WM_TRAYICON = WM_APP + 1;
 constexpr UINT WM_WAKE_EXISTING = WM_APP + 2;
-constexpr UINT WM_UPDATE_CHECK_DONE = WM_APP + 3;
-constexpr UINT WM_UPDATE_DOWNLOAD_DONE = WM_APP + 4;
 constexpr UINT WM_REQUEST_QUIT = WM_APP + 5; // posted by a newer / elevated instance that is taking over
 constexpr UINT WM_RECOVER_DRAG_CAPTURE = WM_APP + 6; // deferred capture recovery during cross-monitor drag
 constexpr UINT_PTR TIMER_RENDER = 1;
-constexpr UINT_PTR TIMER_CHANGELOG = 2;
 constexpr int HOTKEY_CLICKTHROUGH_ID = 101;
 UINT g_msgTaskbarCreated = 0;
 
@@ -132,53 +108,19 @@ enum MenuCmd : UINT {
     CMD_COAT_SIAMESE,
     CMD_COAT_SHORTHAIR,
     CMD_COAT_ORANGE_WHITE,
-    CMD_CHECK_UPDATE,
-    CMD_OPEN_UPDATE,
     CMD_RELAUNCH_ADMIN,
     CMD_QUIT,
     CMD_IMPORT_SKIN,
     CMD_OPEN_SKINS_DIR,
-    CMD_OPEN_WORKSHOP,
     CMD_OPEN_SETTINGS,
     CMD_PLUGIN_IMPORT,
     CMD_PLUGIN_OPEN_FOLDER,
-    CMD_PLUGIN_OPEN_MARKET,
     CMD_SKIN_SELECT_BASE = 4000,  // + index into AppState::skins.skins
     CMD_PLUGIN_TOGGLE_BASE = 6000,
     CMD_PLUGIN_DELETE_BASE = 7000,
     CMD_SKIN_RANGE = 900
 };
-constexpr const wchar_t* SETTINGS_WINDOW_CLASS = L"KuroCatSettingsWindowClass";
-constexpr const wchar_t* UPDATE_WINDOW_CLASS = L"KuroCatUpdateWindowClass";
-
-struct UpdateCheckResult {
-    bool ok = false;
-    bool manual = false;
-    bool hasUpdate = false;
-    std::wstring latestTag;
-    std::wstring releaseUrl;
-    std::wstring notesZh;
-    std::wstring notesEn;
-    std::wstring notes;
-    std::string sha256;     // GitHub-published SHA-256 of UPDATE_ASSET_NAME; empty = notify only
-    std::string githubPath; // path on github.com
-    std::string mirrorPath; // path on the kurocat.cc mirror
-};
-
-struct UpdateDownloadResult {
-    bool ok = false;
-    std::wstring newExePath;
-    std::wstring targetExePath;
-};
-
-enum class UpdateDialogKind {
-    None,
-    UpdateAvailable,
-    UpToDate,
-    CheckFailed,
-    DownloadFailed
-};
-
+constexpr const wchar_t* SETTINGS_WINDOW_CLASS = L"OfflineCompanionNativeSettingsWindowClass";
 struct RenderedPoseSnapshot {
     int w = 0, h = 0;
     std::string skinId;
@@ -248,7 +190,6 @@ struct RenderedPoseSnapshot {
 struct AppState {
     HWND hwnd = nullptr;
     bool isRecreatingHwnd = false;
-    bool changelogPending = false;
     HWND menuOwnerHwnd = nullptr; // Non-NOACTIVATE helper window so TrackPopupMenu from tray NEVER fails!
     HICON trayIcon = nullptr;
     NOTIFYICONDATAW nid = {};
@@ -282,7 +223,7 @@ struct AppState {
     HBRUSH settingsBgBrush = nullptr;
     bool settingsDark = false;
     bool settingsUpdating = false;
-    int settingsTab = 0;            // 0 = Appearance & Sound, 1 = Interaction & System, 2 = Support Author
+    int settingsTab = 0;            // 0 = Appearance & Sound, 1 = Interaction & System, 2 = About
     bool settingsDetailsExpanded = false;
     float settingsScale = 1.0f;
     std::vector<HWND> settingsTabCtrls[3];
@@ -336,27 +277,6 @@ struct AppState {
     int bufH = 0;
 
     double lastTickTime = 0.0;
-
-    std::wstring availableUpdateVersion;
-    std::wstring availableUpdateUrl;
-    std::string availableUpdateSha256; // empty = no GitHub digest, open the download page instead of installing
-    std::string availableUpdateGithubPath;
-    std::string availableUpdateMirrorPath;
-    bool isUpdating = false;
-    bool isManualUpdateCheck = false;
-    HWND updateWnd = nullptr;
-    HFONT updateFont = nullptr;
-    HFONT updateBoldFont = nullptr;
-    HFONT updateHeadingFont = nullptr;
-    HBRUSH updateBgBrush = nullptr;
-    bool updateDark = false;
-    bool updateIsWarning = false;
-    int updateDefaultBtnId = IDOK;
-    bool replacingUpdateWnd = false;
-    UpdateDialogKind updateDialogKind = UpdateDialogKind::None;
-    std::wstring updateDialogUrl;
-    UpdateCheckResult* pendingUpdateCheck = nullptr;
-    UpdateDownloadResult* pendingUpdateDownload = nullptr;
 
     // Robustness against games, Win+L, sleep and display changes
     double nextFrameTime = 0.0;
@@ -435,7 +355,7 @@ bool isAutoStartEnabled() {
         return false;
     }
     DWORD type = 0, size = 0;
-    bool exists = (RegQueryValueExW(hKey, L"KuroCat", nullptr, &type, nullptr, &size) == ERROR_SUCCESS && size > 0);
+    bool exists = (RegQueryValueExW(hKey, L"OfflineCompanionNative", nullptr, &type, nullptr, &size) == ERROR_SUCCESS && size > 0);
     RegCloseKey(hKey);
     return exists;
 }
@@ -450,10 +370,10 @@ bool setAutoStartEnabled(bool enable) {
         std::wstring cmd = getCurrentExeQuotedPath();
         if (!cmd.empty()) {
             cmd += L" --no-elevate";
-            ok = (RegSetValueExW(hKey, L"KuroCat", 0, REG_SZ, (const BYTE*)cmd.c_str(), (DWORD)((cmd.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS);
+            ok = (RegSetValueExW(hKey, L"OfflineCompanionNative", 0, REG_SZ, (const BYTE*)cmd.c_str(), (DWORD)((cmd.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS);
         }
     } else {
-        LSTATUS st = RegDeleteValueW(hKey, L"KuroCat");
+        LSTATUS st = RegDeleteValueW(hKey, L"OfflineCompanionNative");
         ok = (st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND);
     }
     RegCloseKey(hKey);
@@ -475,7 +395,7 @@ void showTrayBalloon(AppState& app, const wchar_t* title, const wchar_t* body) {
 // User Interface Privilege Isolation then refuses to deliver that window's keystrokes to normal
 // programs — Raw Input, GetAsyncKeyState and low-level hooks all go silent — while mouse movement
 // is still visible. That is exactly the "cat only sees the mouse in games" report. The only fix
-// is for KuroCat to run at the same level, so we detect it and offer an admin relaunch.
+// is for OfflineCompanionNative to run at the same level, so we detect it and offer an admin relaunch.
 
 bool isCurrentProcessElevated() {
     HANDLE tok = nullptr;
@@ -592,193 +512,6 @@ std::wstring localizedSkinName(int lang, const SkinSpec& skin) {
     return utf8ToWide(skin.name);
 }
 
-// MARK: - Auto Update Checker (GitHub Releases via WinHTTP)
-
-inline void appendUtf8CodePoint(std::string& out, unsigned int cp) {
-    if (cp <= 0x7Fu) {
-        out.push_back(static_cast<char>(cp));
-    } else if (cp <= 0x7FFu) {
-        out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
-        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
-    } else if (cp <= 0xFFFFu) {
-        out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
-        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
-        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
-    } else if (cp <= 0x10FFFFu) {
-        out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
-        out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
-        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
-        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
-    }
-}
-
-inline bool parseHex4(const std::string& s, size_t pos, unsigned int& val) {
-    if (pos + 4 > s.size()) return false;
-    unsigned int acc = 0;
-    for (size_t i = 0; i < 4; ++i) {
-        char c = s[pos + i];
-        acc <<= 4;
-        if (c >= '0' && c <= '9') acc |= static_cast<unsigned int>(c - '0');
-        else if (c >= 'a' && c <= 'f') acc |= static_cast<unsigned int>(c - 'a' + 10);
-        else if (c >= 'A' && c <= 'F') acc |= static_cast<unsigned int>(c - 'A' + 10);
-        else return false;
-    }
-    val = acc;
-    return true;
-}
-
-std::string extractJsonStringField(const std::string& json, const char* fieldName) {
-    std::string key = std::string("\"") + fieldName + "\"";
-    auto isWs = [](char c) {
-        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
-    };
-    size_t searchPos = 0;
-    while (true) {
-        size_t pos = json.find(key, searchPos);
-        if (pos == std::string::npos) return "";
-        searchPos = pos + key.size();
-        size_t i = searchPos;
-        while (i < json.size() && isWs(json[i])) ++i;
-        if (i >= json.size() || json[i] != ':') continue;
-        ++i;
-        while (i < json.size() && isWs(json[i])) ++i;
-        if (i >= json.size() || json[i] != '"') return "";
-        ++i;
-
-        std::string out;
-        while (i < json.size()) {
-            char c = json[i++];
-            if (c == '"') return out;
-            if (c == '\\') {
-                if (i >= json.size()) break;
-                char esc = json[i++];
-                switch (esc) {
-                    case '"': out.push_back('"'); break;
-                    case '\\': out.push_back('\\'); break;
-                    case '/': out.push_back('/'); break;
-                    case 'b': out.push_back('\b'); break;
-                    case 'f': out.push_back('\f'); break;
-                    case 'n': out.push_back('\n'); break;
-                    case 'r': out.push_back('\r'); break;
-                    case 't': out.push_back('\t'); break;
-                    case 'u': {
-                        unsigned int u1 = 0;
-                        if (parseHex4(json, i, u1)) {
-                            i += 4;
-                            if (u1 >= 0xD800u && u1 <= 0xDBFFu &&
-                                i + 6 <= json.size() && json[i] == '\\' && json[i + 1] == 'u') {
-                                unsigned int u2 = 0;
-                                if (parseHex4(json, i + 2, u2) && u2 >= 0xDC00u && u2 <= 0xDFFFu) {
-                                    i += 6;
-                                    unsigned int cp = 0x10000u + (((u1 - 0xD800u) << 10) | (u2 - 0xDC00u));
-                                    appendUtf8CodePoint(out, cp);
-                                    break;
-                                }
-                            }
-                            appendUtf8CodePoint(out, u1);
-                        }
-                        break;
-                    }
-                    default:
-                        out.push_back(esc);
-                        break;
-                }
-            } else {
-                out.push_back(c);
-            }
-        }
-        return out;
-    }
-}
-
-std::string extractFirstJsonStringField(const std::string& json, std::initializer_list<const char*> keys) {
-    for (const char* k : keys) {
-        std::string v = extractJsonStringField(json, k);
-        if (!v.empty()) return v;
-    }
-    return "";
-}
-
-std::wstring formatReleaseNotes(const std::wstring& raw) {
-    if (raw.empty()) return L"";
-    std::wstring norm;
-    norm.reserve(raw.size());
-    for (size_t i = 0; i < raw.size(); ++i) {
-        wchar_t c = raw[i];
-        if (c == L'\r') {
-            norm.push_back(L'\n');
-            if (i + 1 < raw.size() && raw[i + 1] == L'\n') ++i;
-        } else {
-            norm.push_back(c);
-        }
-    }
-    auto isSpace = [](wchar_t c) {
-        return c == L' ' || c == L'\t' || c == L'\n' || c == L'\r';
-    };
-    size_t start = 0;
-    while (start < norm.size() && isSpace(norm[start])) ++start;
-    size_t end = norm.size();
-    while (end > start && isSpace(norm[end - 1])) --end;
-    if (start >= end) return L"";
-    norm = norm.substr(start, end - start);
-
-    const int maxLines = 16;
-    const size_t maxChars = 1200;
-    int lineCount = 1;
-    bool truncated = false;
-    size_t cutPos = norm.size();
-    for (size_t i = 0; i < norm.size(); ++i) {
-        if (i >= maxChars) {
-            cutPos = i;
-            truncated = true;
-            break;
-        }
-        if (norm[i] == L'\n') {
-            if (lineCount >= maxLines) {
-                cutPos = i;
-                truncated = true;
-                break;
-            }
-            ++lineCount;
-        }
-    }
-    std::wstring clamped = norm.substr(0, cutPos);
-    while (!clamped.empty() && isSpace(clamped.back())) clamped.pop_back();
-    if (truncated) clamped += L"\u2026";
-    return clamped;
-}
-
-bool isSemVerNewer(const std::wstring& lhs, const std::wstring& rhs) {
-    auto parse = [](const std::wstring& v) {
-        std::vector<int> parts;
-        size_t i = 0;
-        while (i < v.size() && (v[i] == L'v' || v[i] == L'V' || v[i] == L' ')) i++;
-        int cur = 0; bool inNum = false;
-        for (; i < v.size(); ++i) {
-            if (v[i] >= L'0' && v[i] <= L'9') {
-                cur = cur * 10 + (v[i] - L'0');
-                inNum = true;
-            } else if (v[i] == L'.') {
-                parts.push_back(inNum ? cur : 0);
-                cur = 0; inNum = false;
-            } else {
-                break;
-            }
-        }
-        if (inNum) parts.push_back(cur);
-        return parts;
-    };
-    auto a = parse(lhs);
-    auto b = parse(rhs);
-    size_t n = std::max(a.size(), b.size());
-    for (size_t i = 0; i < n; ++i) {
-        int va = i < a.size() ? a[i] : 0;
-        int vb = i < b.size() ? b[i] : 0;
-        if (va != vb) return va > vb;
-    }
-    return false;
-}
-
 /// "1.3.3" -> 10303. Stored as a window property so a newly launched (newer) build can tell
 /// which version is already running. Builds up to 1.3.2 never set it, which reads back as 0.
 int versionToNumber(const std::wstring& v) {
@@ -789,160 +522,6 @@ int versionToNumber(const std::wstring& v) {
         else if (c == L'.') { if (++idx >= 3) break; }
     }
     return parts[0] * 10000 + parts[1] * 100 + parts[2];
-}
-
-std::wstring currentExePath() {
-    wchar_t buf[MAX_PATH * 2] = {};
-    DWORD len = GetModuleFileNameW(nullptr, buf, (DWORD)(sizeof(buf) / sizeof(buf[0]) - 1));
-    return std::wstring(buf, len);
-}
-
-std::string extractVersionFromHtml(const std::string& html) {
-    auto isWs = [](char c) {
-        return c == ' ' || c == '\t' || c == '\r' || c == '\n';
-    };
-    auto parseVerAt = [&](size_t pos) -> std::string {
-        while (pos < html.size() && isWs(html[pos])) ++pos;
-        if (pos >= html.size()) return "";
-        size_t i = pos;
-        if (html[i] == 'v' || html[i] == 'V') ++i;
-        std::string ver = "v";
-        while (i < html.size()) {
-            char c = html[i];
-            if ((c >= '0' && c <= '9') || c == '.') {
-                ver.push_back(c);
-            } else {
-                break;
-            }
-            ++i;
-        }
-        return kuro_update::isSafeVersionTag(ver) ? ver : "";
-    };
-
-    const std::string tagAttr = "data-manifest-tag";
-    for (size_t pos = html.find(tagAttr); pos != std::string::npos; pos = html.find(tagAttr, pos + tagAttr.size())) {
-        size_t gt = html.find('>', pos + tagAttr.size());
-        if (gt != std::string::npos && gt - pos < 128) {
-            std::string v = parseVerAt(gt + 1);
-            if (!v.empty()) return v;
-        }
-    }
-
-    const std::string swKey = "\"softwareVersion\"";
-    for (size_t pos = html.find(swKey); pos != std::string::npos; pos = html.find(swKey, pos + swKey.size())) {
-        size_t i = pos + swKey.size();
-        while (i < html.size() && isWs(html[i])) ++i;
-        if (i < html.size() && html[i] == ':') {
-            ++i;
-            while (i < html.size() && isWs(html[i])) ++i;
-            if (i < html.size() && html[i] == '"') {
-                std::string v = parseVerAt(i + 1);
-                if (!v.empty()) return v;
-            }
-        }
-    }
-
-    const char* marker = "\xE5\xB7\xB2\xE5\x8F\x91\xE5\xB8\x83"; // "已发布" in UTF-8
-    size_t mPos = html.find(marker);
-    if (mPos != std::string::npos) {
-        size_t searchStart = (mPos > 32) ? (mPos - 32) : 0;
-        for (size_t i = mPos; i > searchStart; --i) {
-            if (html[i - 1] == 'v' || html[i - 1] == 'V') {
-                std::string v = parseVerAt(i - 1);
-                if (!v.empty()) return v;
-            }
-        }
-    }
-
-    const char* verPrefix = "\xE7\x89\x88\xE6\x9C\xAC "; // "版本 " in UTF-8
-    size_t vPos = html.find(verPrefix);
-    if (vPos != std::string::npos) {
-        std::string v = parseVerAt(vPos + 7);
-        if (!v.empty()) return v;
-    }
-    return "";
-}
-
-/// GET over HTTPS on an existing connection. Returns "" on any non-2xx status or when the body
-/// exceeds maxBytes. WinHTTP follows HTTPS->HTTPS redirects by default (GitHub release downloads
-/// redirect to release-assets.githubusercontent.com) and refuses HTTPS->HTTP.
-std::string fetchHttpsPath(HINTERNET hConnect, const std::wstring& path, bool acceptGitHubJson = false,
-                           size_t maxBytes = UPDATE_MAX_DOWNLOAD_BYTES) {
-    std::string body;
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-    if (hRequest) {
-        const wchar_t* headers = acceptGitHubJson ? L"Accept: application/vnd.github+json\r\n" : WINHTTP_NO_ADDITIONAL_HEADERS;
-        DWORD headersLen = acceptGitHubJson ? (DWORD)-1L : 0;
-        if (WinHttpSendRequest(hRequest, headers, headersLen, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-            WinHttpReceiveResponse(hRequest, nullptr)) {
-            DWORD statusCode = 0, statusSize = sizeof(statusCode);
-            WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX);
-            if (statusCode >= 200 && statusCode < 300) {
-                DWORD avail = 0;
-                while (WinHttpQueryDataAvailable(hRequest, &avail) && avail > 0) {
-                    std::vector<char> buf(avail);
-                    DWORD readBytes = 0;
-                    if (WinHttpReadData(hRequest, buf.data(), avail, &readBytes) && readBytes > 0) {
-                        if (body.size() + readBytes > maxBytes) { body.clear(); break; }
-                        body.append(buf.data(), readBytes);
-                    } else {
-                        break;
-                    }
-                }
-            }
-        }
-        WinHttpCloseHandle(hRequest);
-    }
-    return body;
-}
-
-/// Issues a non-redirecting HTTPS GET and returns the raw Location header for HTTP 301/302.
-/// Uses a compact 5s timeout so offline/blocked users do not wait through double long timeouts.
-std::string fetchHttpsRedirectLocation(HINTERNET hConnect, const std::wstring& path) {
-    std::string location;
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-    if (hRequest) {
-        WinHttpSetTimeouts(hRequest, 5000, 5000, 5000, 5000);
-        DWORD disableFlag = WINHTTP_DISABLE_REDIRECTS;
-        if (WinHttpSetOption(hRequest, WINHTTP_OPTION_DISABLE_FEATURE, &disableFlag, sizeof(disableFlag)) &&
-            WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-            WinHttpReceiveResponse(hRequest, nullptr)) {
-            DWORD statusCode = 0, statusSize = sizeof(statusCode);
-            if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                                    WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX) &&
-                (statusCode == 301 || statusCode == 302)) {
-                DWORD locBytes = 0;
-                WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
-                                    WINHTTP_NO_OUTPUT_BUFFER, &locBytes, WINHTTP_NO_HEADER_INDEX);
-                if (GetLastError() == ERROR_INSUFFICIENT_BUFFER && locBytes >= sizeof(wchar_t) && locBytes <= 4096) {
-                    std::wstring locW(locBytes / sizeof(wchar_t), L'\0');
-                    if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
-                                            &locW[0], &locBytes, WINHTTP_NO_HEADER_INDEX)) {
-                        size_t wlen = locBytes / sizeof(wchar_t);
-                        if (wlen < locW.size()) locW.resize(wlen);
-                        while (!locW.empty() && locW.back() == L'\0') locW.pop_back();
-                        location = wideToUtf8(locW);
-                    }
-                }
-            }
-        }
-        WinHttpCloseHandle(hRequest);
-    }
-    return location;
-}
-
-HINTERNET openWinHttpSession(const std::wstring& ua) {
-    // Windows 8.1+ supports AUTOMATIC_PROXY; Windows 7 requires DEFAULT_PROXY.
-    HINTERNET hSession = WinHttpOpen(ua.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSession) {
-        hSession = WinHttpOpen(ua.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    }
-    if (hSession) {
-        // Enable TLS 1.2 explicitly for Windows 7 SP1 (KB3140245) compatibility
-        DWORD protos = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_1 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1;
-        WinHttpSetOption(hSession, WINHTTP_OPTION_SECURE_PROTOCOLS, &protos, sizeof(protos));
-    }
-    return hSession;
 }
 
 void enableBestDpiAwareness() {
@@ -970,264 +549,20 @@ void enableBestDpiAwareness() {
     }
 }
 
-struct UpdateCheckThreadParams {
-    HWND notifyHwnd;
-    bool manual;
-    int delayMs;
-};
-
-DWORD WINAPI updateCheckThreadProc(LPVOID param) {
-    auto* p = static_cast<UpdateCheckThreadParams*>(param);
-    HWND notifyHwnd = p->notifyHwnd;
-    bool manual = p->manual;
-    int delayMs = p->delayMs;
-    delete p;
-
-    if (delayMs > 0) Sleep((DWORD)delayMs);
-    auto* res = new UpdateCheckResult();
-    res->manual = manual;
-
-    std::wstring ua = std::wstring(L"KuroCat/") + APP_VERSION;
-    HINTERNET hSession = openWinHttpSession(ua);
-    if (hSession) {
-        WinHttpSetTimeouts(hSession, 8000, 8000, 8000, 8000);
-        // Release notes are display-only text from the mirror's download-manifest.json (they never decide what
-        // gets installed), so they are shown whichever source supplied the version below.
-        std::string mirrorBody;
-        HINTERNET hMirror = WinHttpConnect(hSession, utf8ToWide(kuro_update::MIRROR_HOST).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
-        if (hMirror) {
-            mirrorBody = fetchHttpsPath(hMirror, utf8ToWide(kuro_update::MIRROR_MANIFEST_PATH));
-            res->notesZh = utf8ToWide(extractFirstJsonStringField(mirrorBody, { "changelog_zh", "notes_zh" }));
-            res->notesEn = utf8ToWide(extractFirstJsonStringField(mirrorBody, { "changelog_en", "notes_en" }));
-            res->notes = utf8ToWide(extractFirstJsonStringField(mirrorBody, { "changelog", "notes", "release_notes", "body" }));
-        }
-        // 1) GitHub Releases API: version + the SHA-256 digest GitHub computed for our asset.
-        kuro_update::ReleaseAsset rel;
-        if (HINTERNET hConnect = WinHttpConnect(hSession, utf8ToWide(kuro_update::GITHUB_API_HOST).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0)) {
-            std::string body = fetchHttpsPath(hConnect, utf8ToWide(kuro_update::GITHUB_API_LATEST_PATH), true);
-            rel = kuro_update::parseGitHubRelease(body, UPDATE_ASSET_NAME);
-            WinHttpCloseHandle(hConnect);
-        }
-        // 1b) Rate-limit-proof authoritative fallback when api.github.com fails (403/429/5xx) or
-        //     lacks a verifiable digest: resolve latest tag via github.com 302 Location, then
-        //     verify via the official SHA256SUMS.txt uploaded to the GitHub Release.
-        std::string webTag;
-        if (!rel.verifiable) {
-            if (HINTERNET hGitHub = WinHttpConnect(hSession, utf8ToWide(kuro_update::GITHUB_HOST).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0)) {
-                std::string loc = fetchHttpsRedirectLocation(hGitHub, utf8ToWide(kuro_update::GITHUB_RELEASES_LATEST_PATH));
-                webTag = kuro_update::parseReleaseTagFromLocation(loc);
-                if (!webTag.empty()) {
-                    std::string sumsPath = std::string("/") + kuro_update::GITHUB_OWNER_REPO +
-                        "/releases/download/" + webTag + "/" + kuro_update::SHA256SUMS_FILENAME;
-                    std::string sumsBody = fetchHttpsPath(hGitHub, utf8ToWide(sumsPath), false, UPDATE_MAX_SHA256SUMS_BYTES);
-                    kuro_update::ReleaseAsset webRel = kuro_update::buildReleaseAssetFromSha256Sums(webTag, sumsBody, UPDATE_ASSET_NAME);
-                    if (webRel.verifiable) {
-                        rel = webRel;
-                    }
-                }
-                WinHttpCloseHandle(hGitHub);
-            }
-        }
-        if (rel.ok) {
-            res->ok = true;
-            res->latestTag = utf8ToWide(rel.tag);
-            res->releaseUrl = utf8ToWide(rel.pageUrl);
-            // Notes in the mirror's download-manifest.json may describe a different release than GitHub's latest.
-            if (kuro_update::extractMirrorTag(mirrorBody) != rel.tag) {
-                res->notesZh.clear();
-                res->notesEn.clear();
-                res->notes.clear();
-            }
-            res->hasUpdate = isSemVerNewer(res->latestTag, APP_VERSION);
-            if (rel.verifiable) {
-                res->sha256 = rel.sha256;
-                res->githubPath = rel.githubPath;
-                res->mirrorPath = rel.mirrorPath;
-            }
-        }
-        // 2) GitHub API & SHA256SUMS.txt unavailable: the mirror may still tell us a newer
-        //    version exists, but without an official GitHub digest we only offer the download page.
-        if (!res->ok && hMirror) {
-            std::string tag = kuro_update::extractMirrorTag(mirrorBody);
-            if (tag.empty()) {
-                tag = extractVersionFromHtml(fetchHttpsPath(hMirror, L"/download/"));
-                res->notesZh.clear();
-                res->notesEn.clear();
-                res->notes.clear();
-            }
-            if (kuro_update::isSafeVersionTag(tag)) {
-                res->ok = true;
-                res->latestTag = utf8ToWide(tag);
-                res->releaseUrl = UPDATE_MIRROR_PAGE_URL;
-                res->hasUpdate = isSemVerNewer(res->latestTag, APP_VERSION);
-            }
-        }
-        if (!res->ok && !webTag.empty()) {
-            res->notesZh.clear();
-            res->notesEn.clear();
-            res->notes.clear();
-            res->ok = true;
-            res->latestTag = utf8ToWide(webTag);
-            res->releaseUrl = utf8ToWide(std::string("https://") + kuro_update::GITHUB_HOST + "/" +
-                kuro_update::GITHUB_OWNER_REPO + "/releases/tag/" + webTag);
-            res->hasUpdate = isSemVerNewer(res->latestTag, APP_VERSION);
-        }
-        if (hMirror) WinHttpCloseHandle(hMirror);
-        WinHttpCloseHandle(hSession);
-    }
-
-    if (!PostMessageW(notifyHwnd, WM_UPDATE_CHECK_DONE, 0, reinterpret_cast<LPARAM>(res))) {
-        delete res;
-    }
-    return 0;
-}
-
-bool startAsyncUpdateCheck(HWND notifyHwnd, bool manual, int delayMs = 0) {
-    auto* params = new UpdateCheckThreadParams{ notifyHwnd, manual, delayMs };
-    HANDLE hThread = CreateThread(nullptr, 0, updateCheckThreadProc, params, 0, nullptr);
-    if (hThread) {
-        CloseHandle(hThread);
-        return true;
-    }
-    delete params;
-    return false;
-}
-
-bool launchProcessArgs(const std::wstring& exePath, const std::wstring& args) {
-    std::wstring cmdLine = L"\"" + exePath + L"\"";
-    if (!args.empty()) {
-        cmdLine += L" ";
-        cmdLine += args;
-    }
-    std::vector<wchar_t> cmdBuf(cmdLine.begin(), cmdLine.end());
-    cmdBuf.push_back(L'\0');
-    STARTUPINFOW si = {};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi = {};
-    BOOL ok = CreateProcessW(
-        exePath.c_str(),
-        cmdBuf.data(),
-        nullptr, nullptr, FALSE,
-        0, nullptr, nullptr,
-        &si, &pi
-    );
-    if (ok) {
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        return true;
-    }
-    return false;
-}
-
-struct UpdateDownloadThreadParams {
-    HWND notifyHwnd;
-    std::string expectedSha256;
-    std::string githubPath;
-    std::string mirrorPath;
-};
-
-DWORD WINAPI updateDownloadThreadProc(LPVOID param) {
-    auto* p = static_cast<UpdateDownloadThreadParams*>(param);
-    HWND notifyHwnd = p->notifyHwnd;
-    const std::string expectedSha = p->expectedSha256;
-    const std::pair<const char*, std::string> sources[] = {
-        { kuro_update::MIRROR_HOST, p->mirrorPath },
-        { kuro_update::GITHUB_HOST, p->githubPath },
-    };
-    delete p;
-    auto* res = new UpdateDownloadResult();
-    std::string exeBytes;
-
-    std::wstring ua = std::wstring(L"KuroCat/") + APP_VERSION;
-    HINTERNET hSession = openWinHttpSession(ua);
-    if (hSession) {
-        WinHttpSetTimeouts(hSession, 10000, 10000, 30000, 60000);
-        // Try the kurocat.cc mirror first, then fall back to GitHub; accept whichever download matches GitHub's SHA-256.
-        for (const auto& src : sources) {
-            if (src.second.empty()) continue;
-            HINTERNET hConnect = WinHttpConnect(hSession, utf8ToWide(src.first).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
-            if (!hConnect) continue;
-            std::string bytes = fetchHttpsPath(hConnect, utf8ToWide(src.second));
-            WinHttpCloseHandle(hConnect);
-            if (!bytes.empty() && kuro_update::digestsMatch(kuro_update::sha256Hex(bytes), expectedSha)) {
-                exeBytes.swap(bytes);
-                break;
-            }
-            if (!bytes.empty()) {
-                OutputDebugStringW((L"[KuroCat] Update from " + utf8ToWide(src.first) + L" rejected: SHA-256 mismatch\n").c_str());
-            }
-        }
-        WinHttpCloseHandle(hSession);
-    }
-
-    // exeBytes is non-empty only when it matched the GitHub digest.
-    if (exeBytes.size() > 50000 && exeBytes[0] == 'M' && exeBytes[1] == 'Z') {
-        wchar_t curExe[MAX_PATH] = {};
-        GetModuleFileNameW(nullptr, curExe, MAX_PATH);
-        wchar_t tempDir[MAX_PATH] = {};
-        GetTempPathW(MAX_PATH, tempDir);
-
-        std::wstring curExeStr(curExe);
-        std::wstring newExePath = (curExeStr.size() > 4 && _wcsicmp(curExeStr.c_str() + curExeStr.size() - 4, L".exe") == 0)
-            ? curExeStr.substr(0, curExeStr.size() - 4) + L".update.exe"
-            : curExeStr + L".update.exe";
-        HANDLE hNew = CreateFileW(newExePath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (hNew == INVALID_HANDLE_VALUE) {
-            newExePath = std::wstring(tempDir) + L"KuroCat_update.exe";
-            hNew = CreateFileW(newExePath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        }
-        if (hNew != INVALID_HANDLE_VALUE) {
-            DWORD written = 0;
-            BOOL okWrite = WriteFile(hNew, exeBytes.data(), (DWORD)exeBytes.size(), &written, nullptr);
-            CloseHandle(hNew);
-            if (okWrite && written == (DWORD)exeBytes.size()) {
-                res->ok = true;
-                res->newExePath = newExePath;
-                res->targetExePath = curExeStr;
-            }
-        }
-    }
-
-    if (!PostMessageW(notifyHwnd, WM_UPDATE_DOWNLOAD_DONE, 0, reinterpret_cast<LPARAM>(res))) {
-        delete res;
-    }
-    return 0;
-}
-
-void startInAppUpdate(AppState& app) {
-    if (app.isUpdating || !app.menuOwnerHwnd) return;
-    if (!kuro_update::isLowerHex64(app.availableUpdateSha256) || app.availableUpdateGithubPath.empty()) {
-        // No GitHub-published checksum for this release: never install unverified bytes.
-        std::wstring url = !app.availableUpdateUrl.empty() ? app.availableUpdateUrl : UPDATE_PAGE_URL;
-        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        return;
-    }
-    app.isUpdating = true;
-    auto* params = new UpdateDownloadThreadParams{
-        app.menuOwnerHwnd, app.availableUpdateSha256, app.availableUpdateGithubPath, app.availableUpdateMirrorPath };
-    HANDLE hThread = CreateThread(nullptr, 0, updateDownloadThreadProc, params, 0, nullptr);
-    if (hThread) {
-        CloseHandle(hThread);
-    } else {
-        delete params;
-        app.isUpdating = false;
-    }
-}
-
 void fillTrayTipText(const AppState& app, wchar_t* buf, size_t cap) {
     const wchar_t* tip = nullptr;
     if (app.settings.language == UI_LANG_EN) {
         tip = app.isVisible
-            ? L"KuroCat Desktop Pet (Click to open menu)"
-            : L"KuroCat (Hidden - Click tray icon to show)";
+            ? L"OfflineCompanionNative Desktop Pet (Click to open menu)"
+            : L"OfflineCompanionNative (Hidden - Click tray icon to show)";
     } else if (app.settings.language == UI_LANG_RU) {
         tip = app.isVisible
-            ? L"KuroCat — питомец-котик (нажмите, чтобы открыть меню)"
-            : L"KuroCat (скрыт — нажмите на значок в трее)";
+            ? L"OfflineCompanionNative — питомец-котик (нажмите, чтобы открыть меню)"
+            : L"OfflineCompanionNative (скрыт — нажмите на значок в трее)";
     } else {
         tip = app.isVisible
-            ? L"KuroCat \u9ED1\u732B\u952E\u76D8\u684C\u5BA0 (\u53F3\u952E/\u5DE6\u952E\u6253\u5F00\u83DC\u5355)"
-            : L"KuroCat \u9ED1\u732B\u684C\u5BA0 (\u5DF2\u9690\u85CF \u00B7 \u70B9\u51FB\u6258\u76D8\u56FE\u6807\u6062\u590D\u663E\u793A)";
+            ? L"OfflineCompanionNative \u9ED1\u732B\u952E\u76D8\u684C\u5BA0 (\u53F3\u952E/\u5DE6\u952E\u6253\u5F00\u83DC\u5355)"
+            : L"OfflineCompanionNative \u9ED1\u732B\u684C\u5BA0 (\u5DF2\u9690\u85CF \u00B7 \u70B9\u51FB\u6258\u76D8\u56FE\u6807\u6062\u590D\u663E\u793A)";
     }
     wcsncpy_s(buf, cap, tip, _TRUNCATE);
 }
@@ -1519,15 +854,9 @@ void applyWindowScaleAndPosition(AppState& app, bool anchorBottomCenter, bool pe
         setClickThrough(app.hwnd, true);
         app.obsParkedOffscreen = true;
     } else {
-        bool updateBlockingTopmost = (app.updateWnd && IsWindow(app.updateWnd) && IsWindowVisible(app.updateWnd) && !IsIconic(app.updateWnd));
-        bool wantTopmost = app.settings.alwaysOnTop
-            && !(app.settings.obsCaptureMode == 1 && app.settings.obsHideDesktop)
-            && !updateBlockingTopmost;
-        HWND insertAfter = wantTopmost ? HWND_TOPMOST : (updateBlockingTopmost ? app.updateWnd : HWND_NOTOPMOST);
-        if (updateBlockingTopmost && (GetWindowLongPtrW(app.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
-            SetWindowPos(app.hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-        }
+        const bool wantTopmost = app.settings.alwaysOnTop
+            && !(app.settings.obsCaptureMode == 1 && app.settings.obsHideDesktop);
+        HWND insertAfter = wantTopmost ? HWND_TOPMOST : HWND_NOTOPMOST;
         app.applyingBounds = true;
         setCatClientBounds(app, x, y, newW, newH, insertAfter, SWP_NOACTIVATE);
         app.applyingBounds = false;
@@ -1544,7 +873,6 @@ void applyWindowScaleAndPosition(AppState& app, bool anchorBottomCenter, bool pe
 bool shouldCatBeTopmost(const AppState& app) {
     if (!app.settings.alwaysOnTop) return false;
     if (app.settings.obsCaptureMode == 1 && app.settings.obsHideDesktop) return false;
-    if (app.updateWnd && IsWindow(app.updateWnd) && IsWindowVisible(app.updateWnd) && !IsIconic(app.updateWnd)) return false;
     return true;
 }
 
@@ -1576,22 +904,9 @@ void setPetVisible(AppState& app, bool visible, bool showHintBalloon = false) {
     if (!visible && showHintBalloon) {
         const int lang = app.settings.language;
         showTrayBalloon(app,
-            pickLang(lang, L"KuroCat \u5DF2\u9690\u85CF\u5230\u7CFB\u7EDF\u6258\u76D8", L"KuroCat is hidden in the system tray", L"KuroCat скрыт в системном трее"),
+            pickLang(lang, L"OfflineCompanionNative \u5DF2\u9690\u85CF\u5230\u7CFB\u7EDF\u6258\u76D8", L"OfflineCompanionNative is hidden in the system tray", L"OfflineCompanionNative скрыт в системном трее"),
             pickLang(lang, L"\u70B9\u51FB\u53F3\u4E0B\u89D2\u6258\u76D8\uFF08\u6216 ^ \u6298\u53E0\u533A\u57DF\uFF09\u4E2D\u7684\u5C0F\u732B\u56FE\u6807\u5373\u53EF\u91CD\u65B0\u663E\u793A\u684C\u5BA0\u3002",
-                L"Click the KuroCat tray icon (check ^ hidden icons) to show the pet again.", L"Нажмите на значок KuroCat в трее (загляните в скрытые значки ^), чтобы снова показать питомца."));
-    }
-}
-
-void demoteTopmostForUpdateDialog(AppState& app) {
-    if (app.hwnd && IsWindow(app.hwnd) && (GetWindowLongPtrW(app.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
-        SetWindowPos(app.hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-    }
-}
-
-void restoreTopmostAfterUpdateDialog(AppState& app) {
-    if (app.hwnd && IsWindow(app.hwnd) && app.isVisible && !app.hiddenByFullscreen && shouldCatBeTopmost(app)) {
-        assertTopmost(app);
+                L"Click the OfflineCompanionNative tray icon (check ^ hidden icons) to show the pet again.", L"Нажмите на значок OfflineCompanionNative в трее (загляните в скрытые значки ^), чтобы снова показать питомца."));
     }
 }
 
@@ -1745,7 +1060,7 @@ static std::string queryProcessExeBasenameUtf8(DWORD pid) {
 /// either (a) some app reports Playing to the system media controls (SMTC: music players,
 /// browsers), or (b) the session belongs to a listed music player that may not use SMTC
 /// (shared/music-players.json). SMTC is not matched to a specific session: while anything
-/// reports Playing, any audible session counts. Always excludes KuroCat and system sounds.
+/// reports Playing, any audible session counts. Always excludes OfflineCompanionNative and system sounds.
 static bool isMediaAudiblyPlaying() {
     const bool smtcPlaying = smtcState() == SmtcState::Playing;
     IMMDeviceEnumerator* enumerator = nullptr;
@@ -1938,7 +1253,7 @@ void housekeeping(AppState& app) {
             if (!app.warnedElevatedForeground && (fullscreenFg || (now - app.blockedForegroundSince >= 1.0))) {
                 app.warnedElevatedForeground = true;
                 showTrayBalloon(app,
-                    pickLang(app.settings.language, L"KuroCat 听不到当前窗口的键盘", L"KuroCat can't hear the keyboard in this window", L"KuroCat не слышит клавиатуру в этом окне"),
+                    pickLang(app.settings.language, L"OfflineCompanionNative 听不到当前窗口的键盘", L"OfflineCompanionNative can't hear the keyboard in this window", L"OfflineCompanionNative не слышит клавиатуру в этом окне"),
                     pickLang(app.settings.language,
                         L"当前软件（如 WPS / 游戏）以管理员权限运行，Windows 会拦截它的键盘输入。右键小猫或托盘图标 →「以管理员身份重新启动」即可恢复。",
                         L"This app (e.g. WPS or a game) runs as administrator, so Windows blocks its keyboard input. Right-click the cat or the tray icon → \"Restart as Admin\" to fix it.",
@@ -1978,7 +1293,7 @@ HWND createCatWindow(AppState& app, int x, int y) {
     int h = (int)std::round(CatPhysics::CanvasHeight * app.settings.scale);
     DWORD ex = catWindowExStyle(app);
     RECT outer = catOuterRect(nullptr, app.settings.obsCaptureMode, ex, w, h);
-    return CreateWindowExW(ex, OVERLAY_CLASS, L"KuroCat", catWindowStyle(app.settings.obsCaptureMode),
+    return CreateWindowExW(ex, OVERLAY_CLASS, L"OfflineCompanionNative", catWindowStyle(app.settings.obsCaptureMode),
         x + outer.left, y + outer.top, outer.right - outer.left, outer.bottom - outer.top,
         nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
 }
@@ -2012,7 +1327,6 @@ bool recreateCatWindow(AppState& app) {
         return false; // Keep the old, still live HWND if allocation fails.
     }
     KillTimer(old, TIMER_RENDER);
-    KillTimer(old, TIMER_CHANGELOG);
     if (app.sessionNotifyRegistered) WTSUnRegisterSessionNotification(old);
     app.sessionNotifyRegistered = false;
     app.input.resetAllState();
@@ -2063,7 +1377,6 @@ bool recreateCatWindow(AppState& app) {
     if (app.isVisible)
         ShowWindow(replacement, app.settings.obsCaptureMode == 2 ? SW_SHOW : SW_SHOWNOACTIVATE);
     SetTimer(replacement, TIMER_RENDER, 16, nullptr);
-    if (app.changelogPending) SetTimer(replacement, TIMER_CHANGELOG, 1200, nullptr);
     return true;
 }
 
@@ -2146,7 +1459,7 @@ const KeyboardSkinSpec& activeKeyboardSkin(const AppState& app) {
 }
 
 void allowDropsWhenElevated(HWND hwnd) {
-    // An elevated KuroCat would otherwise never see files dragged from the (non-elevated) Explorer.
+    // An elevated OfflineCompanionNative would otherwise never see files dragged from the (non-elevated) Explorer.
     ChangeWindowMessageFilterEx(hwnd, WM_DROPFILES, MSGFLT_ALLOW, nullptr);
     ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, nullptr);
     ChangeWindowMessageFilterEx(hwnd, 0x0049 /* WM_COPYGLOBALDATA */, MSGFLT_ALLOW, nullptr);
@@ -2178,7 +1491,7 @@ bool importKeyboardSkinFile(AppState& app, const std::wstring& path) {
         const std::wstring author = utf8ToWide(kb->author);
         msg += pickLang(lang, L"（作者：" + author + L"）", L" (by " + author + L")", L" (автор: " + author + L")");
     }
-    showTrayBalloon(app, pickLang(lang, L"KuroCat 键盘皮肤", L"KuroCat Keyboard Skin", L"Скин клавиатуры KuroCat"), msg.c_str());
+    showTrayBalloon(app, pickLang(lang, L"OfflineCompanionNative 键盘皮肤", L"OfflineCompanionNative Keyboard Skin", L"Скин клавиатуры OfflineCompanionNative"), msg.c_str());
     return true;
 }
 
@@ -2432,9 +1745,9 @@ void choosePluginFile(AppState& app) {
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = app.hwnd;
     ofn.lpstrFilter = pickLang(app.settings.language,
-        L"KuroCat 插件 (*.kuroplugin;*.json)\0*.kuroplugin;*.json\0所有文件 (*.*)\0*.*\0",
-        L"KuroCat Plugin (*.kuroplugin;*.json)\0*.kuroplugin;*.json\0All Files (*.*)\0*.*\0",
-        L"Плагин KuroCat (*.kuroplugin;*.json)\0*.kuroplugin;*.json\0Все файлы (*.*)\0*.*\0");
+        L"OfflineCompanionNative 插件 (*.kuroplugin;*.json)\0*.kuroplugin;*.json\0所有文件 (*.*)\0*.*\0",
+        L"OfflineCompanionNative Plugin (*.kuroplugin;*.json)\0*.kuroplugin;*.json\0All Files (*.*)\0*.*\0",
+        L"Плагин OfflineCompanionNative (*.kuroplugin;*.json)\0*.kuroplugin;*.json\0Все файлы (*.*)\0*.*\0");
     ofn.lpstrFile = file;
     ofn.nMaxFile = (DWORD)(sizeof(file) / sizeof(file[0]));
     ofn.lpstrTitle = pickLang(app.settings.language, L"选择 .kuroplugin 插件文件", L"Choose a .kuroplugin File", L"Выберите файл плагина .kuroplugin");
@@ -2482,7 +1795,7 @@ void chooseSkinFile(AppState& app) {
         if (dlg) FreeLibrary(dlg);
         MessageBoxW(owner,
                     pickLang(app.settings.language, L"无法打开文件选择框，请直接把 .kurocat / .kurokb / .kuroplugin 文件拖到小猫身上。", L"Unable to open the file dialog. Please drag .kurocat / .kurokb / .kuroplugin files onto the cat.", L"Не удалось открыть окно выбора файла. Перетащите файлы .kurocat / .kurokb / .kuroplugin прямо на кота."),
-                    L"KuroCat", MB_OK | MB_ICONWARNING | MB_TOPMOST);
+                    L"OfflineCompanionNative", MB_OK | MB_ICONWARNING | MB_TOPMOST);
         return;
     }
     std::vector<wchar_t> fileBuf(32768, L'\0');
@@ -2490,9 +1803,9 @@ void chooseSkinFile(AppState& app) {
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = owner;
     ofn.lpstrFilter = pickLang(app.settings.language,
-        L"KuroCat 皮肤与插件 (*.kurocat;*.kurokb;*.kuroplugin)\0*.kurocat;*.kurokb;*.kuroplugin\0所有文件 (*.*)\0*.*\0",
-        L"KuroCat Skins & Plugins (*.kurocat;*.kurokb;*.kuroplugin)\0*.kurocat;*.kurokb;*.kuroplugin\0All Files (*.*)\0*.*\0",
-        L"Скины и плагины KuroCat (*.kurocat;*.kurokb;*.kuroplugin)\0*.kurocat;*.kurokb;*.kuroplugin\0Все файлы (*.*)\0*.*\0");
+        L"OfflineCompanionNative 皮肤与插件 (*.kurocat;*.kurokb;*.kuroplugin)\0*.kurocat;*.kurokb;*.kuroplugin\0所有文件 (*.*)\0*.*\0",
+        L"OfflineCompanionNative Skins & Plugins (*.kurocat;*.kurokb;*.kuroplugin)\0*.kurocat;*.kurokb;*.kuroplugin\0All Files (*.*)\0*.*\0",
+        L"Скины и плагины OfflineCompanionNative (*.kurocat;*.kurokb;*.kuroplugin)\0*.kurocat;*.kurokb;*.kuroplugin\0Все файлы (*.*)\0*.*\0");
     ofn.lpstrFile = fileBuf.data();
     ofn.nMaxFile = (DWORD)fileBuf.size();
     ofn.lpstrTitle = pickLang(app.settings.language,
@@ -2531,7 +1844,7 @@ void chooseKeyboardSkinFile(AppState& app) {
         MessageBoxW(owner,
                     pickLang(app.settings.language, L"无法打开文件选择框，请直接把 .kurokb / .json 文件拖到小猫身上。",
                                             L"Unable to open file dialog. Please drag a .kurokb or .json file onto the cat.", L"Не удалось открыть окно выбора файла. Перетащите файл .kurokb или .json прямо на кота."),
-                    L"KuroCat", MB_OK | MB_ICONWARNING | MB_TOPMOST);
+                    L"OfflineCompanionNative", MB_OK | MB_ICONWARNING | MB_TOPMOST);
         return;
     }
     wchar_t file[MAX_PATH * 4] = {0};
@@ -2539,9 +1852,9 @@ void chooseKeyboardSkinFile(AppState& app) {
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = owner;
     ofn.lpstrFilter = pickLang(app.settings.language,
-        L"KuroCat \u952E\u76D8\u76AE\u80A4 (*.kurokb;*.json)\0*.kurokb;*.json\0\u6240\u6709\u6587\u4EF6 (*.*)\0*.*\0",
-        L"KuroCat Keyboard Skin (*.kurokb;*.json)\0*.kurokb;*.json\0All Files (*.*)\0*.*\0",
-        L"Скин клавиатуры KuroCat (*.kurokb;*.json)\0*.kurokb;*.json\0Все файлы (*.*)\0*.*\0");
+        L"OfflineCompanionNative \u952E\u76D8\u76AE\u80A4 (*.kurokb;*.json)\0*.kurokb;*.json\0\u6240\u6709\u6587\u4EF6 (*.*)\0*.*\0",
+        L"OfflineCompanionNative Keyboard Skin (*.kurokb;*.json)\0*.kurokb;*.json\0All Files (*.*)\0*.*\0",
+        L"Скин клавиатуры OfflineCompanionNative (*.kurokb;*.json)\0*.kurokb;*.json\0Все файлы (*.*)\0*.*\0");
     ofn.lpstrFile = file;
     ofn.nMaxFile = (DWORD)(sizeof(file) / sizeof(file[0]));
     ofn.lpstrTitle = pickLang(app.settings.language, L"\u9009\u62E9\u952E\u76D8\u76AE\u80A4\u6587\u4EF6 (.kurokb / .json)", L"Choose Keyboard Skin (.kurokb / .json)", L"Выберите скин клавиатуры (.kurokb / .json)");
@@ -2599,7 +1912,7 @@ static LRESULT CALLBACK RenameSkinDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LP
     const SkinSpec* s = app.skins.find(id);
     if (!s) return false;
     static bool reg = false;
-    const wchar_t* clsName = L"KuroCatRenameSkinDlg";
+    const wchar_t* clsName = L"OfflineCompanionNativeRenameSkinDlg";
     HINSTANCE inst = GetModuleHandleW(nullptr);
     if (!reg) {
         WNDCLASSW wc = {};
@@ -2711,7 +2024,7 @@ void confirmDeleteSkin(AppState& app, const std::string& id) {
         L"Delete skin \"" + name + L"\"?\n\nThe file will be removed from your skins folder. You'll need to import it again to use it.",
         L"Удалить скин «" + name + L"»?\n\nФайл будет удалён из папки скинов. Чтобы снова его использовать, придётся импортировать заново.");
     HWND owner = app.settingsWnd ? app.settingsWnd : app.menuOwnerHwnd;
-    if (MessageBoxW(owner, q.c_str(), L"KuroCat", MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND | MB_DEFBUTTON2) != IDYES) return;
+    if (MessageBoxW(owner, q.c_str(), L"OfflineCompanionNative", MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND | MB_DEFBUTTON2) != IDYES) return;
     std::string removing = id;
     if (!app.skins.remove(removing)) {
         const std::wstring path = SkinLibrary::dir() + L"\\" + utf8ToWide(removing) + L".kurocat";
@@ -2862,12 +2175,12 @@ void confirmBatchDeleteSkins(AppState& app) {
     if (app.skins.skins.empty()) {
         MessageBoxW(owner,
                     pickLang(lang, L"\u6682\u65E0\u5DF2\u5BFC\u5165\u7684\u81EA\u5B9A\u4E49\u76AE\u80A4\uFF08\u5185\u7F6E 4 \u6B3E\u732B\u4E0D\u53EF\u5220\u9664\uFF09\u3002", L"No imported custom skins yet (4 built-in cats stay safe).", L"Нет импортированных скинов (4 встроенных кота защищены)."),
-                    L"KuroCat", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+                    L"OfflineCompanionNative", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
         return;
     }
 
     static bool reg = false;
-    const wchar_t* clsName = L"KuroCatBatchDeleteSkinDlg";
+    const wchar_t* clsName = L"OfflineCompanionNativeBatchDeleteSkinDlg";
     HINSTANCE inst = GetModuleHandleW(nullptr);
     if (!reg) {
         WNDCLASSW wc = {};
@@ -2991,7 +2304,7 @@ void confirmBatchDeleteSkins(AppState& app) {
         : (lang == UI_LANG_RU)
         ? (L"Удалить выбранные файлы скинов .kurocat (" + selN + L")?")
         : (L"\u786E\u8BA4\u6279\u91CF\u5220\u9664\u8FD9 " + selN + L" \u6B3E\u76AE\u80A4\uFF1F\n\n\u5220\u9664\u540E\u9700\u8981\u91CD\u65B0\u5BFC\u5165\u3002");
-    if (MessageBoxW(owner, msgText.c_str(), L"KuroCat",
+    if (MessageBoxW(owner, msgText.c_str(), L"OfflineCompanionNative",
                     MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND | MB_DEFBUTTON2) != IDYES) {
         return;
     }
@@ -3007,7 +2320,7 @@ void confirmBatchDeleteSkins(AppState& app) {
     if (!failed.empty()) {
         MessageBoxW(owner,
                     pickLang(lang, L"\u90E8\u5206\u76AE\u80A4\u6587\u4EF6\u65E0\u6CD5\u5220\u9664\u3002", L"Some skin files could not be deleted.", L"Не удалось удалить некоторые файлы скинов."),
-                    L"KuroCat", MB_OK | MB_ICONWARNING | MB_TOPMOST);
+                    L"OfflineCompanionNative", MB_OK | MB_ICONWARNING | MB_TOPMOST);
     }
     syncSkinSwapNow(app);
     refreshSettingsWindow(app);
@@ -3023,7 +2336,7 @@ void confirmDeleteKeyboardSkin(AppState& app, const std::string& id) {
         L"Delete keyboard skin \"" + name + L"\"?\n\nThe file will be removed from your keyboard skins folder. You'll need to import it again to use it.",
         L"Удалить скин клавиатуры «" + name + L"»?\n\nФайл будет удалён из папки скинов клавиатуры. Чтобы снова его использовать, придётся импортировать заново.");
     HWND owner = app.settingsWnd ? app.settingsWnd : app.menuOwnerHwnd;
-    if (MessageBoxW(owner, q.c_str(), L"KuroCat", MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND | MB_DEFBUTTON2) != IDYES) return;
+    if (MessageBoxW(owner, q.c_str(), L"OfflineCompanionNative", MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND | MB_DEFBUTTON2) != IDYES) return;
     std::string removing = id;
     if (!app.kbLibrary.remove(removing)) {
         const std::wstring path = KeyboardSkinLibrary::directory() + L"\\" + utf8ToWide(removing) + L".kurokb";
@@ -3112,7 +2425,7 @@ inline void drawLabel(HDC dc, HFONT font, const std::wstring& text, RECT rc, COL
 
 // Original window procedure of a subclassed control, kept in a window property rather than in
 // GWLP_USERDATA so nothing a control stores there itself gets overwritten.
-static const wchar_t* const kBaseProcProp = L"KuroCatBaseProc";
+static const wchar_t* const kBaseProcProp = L"OfflineCompanionNativeBaseProc";
 
 // Hands a control's messages over to `proc`; the control's own procedure is kept for it to call.
 static void subclassControl(HWND h, WNDPROC proc) {
@@ -3154,9 +2467,9 @@ struct Offscreen {
 // asked for it (TrackMouseEvent). The look does not jump: a 16 ms timer eases a value from 0 to 1
 // (kHoverTProp, stored as permille) and back, about 120 ms each way, and the paint code blends between
 // the normal and the hovered colour with it (kuro_ui::mix).
-static const wchar_t* const kHoverProp = L"KuroCatHover";
-static const wchar_t* const kHoverTrackedProp = L"KuroCatHoverTracked";
-static const wchar_t* const kHoverTProp = L"KuroCatHoverT";
+static const wchar_t* const kHoverProp = L"OfflineCompanionNativeHover";
+static const wchar_t* const kHoverTrackedProp = L"OfflineCompanionNativeHoverTracked";
+static const wchar_t* const kHoverTProp = L"OfflineCompanionNativeHoverT";
 constexpr UINT_PTR kHoverTimer = 0x4B43;   // timer id inside a control ('KC')
 
 // 0 when not hovered, 1 when fully hovered, and moving in between while a transition runs.
@@ -3288,8 +2601,8 @@ static float labelWidthPx(HDC dc, HFONT font, const wchar_t* text) {
 
 // Each switch remembers where its label starts and where the switch itself sits, in window pixels
 // (see measureSwitchColumns).
-static const wchar_t* const kSwitchXProp = L"KuroCatSwitchX";
-static const wchar_t* const kSwitchLabelXProp = L"KuroCatSwitchLabelX";
+static const wchar_t* const kSwitchXProp = L"OfflineCompanionNativeSwitchX";
+static const wchar_t* const kSwitchLabelXProp = L"OfflineCompanionNativeSwitchLabelX";
 
 constexpr float kSwitchW = 30.0f;             // design px
 constexpr float kSwitchH = 18.0f;
@@ -3569,7 +2882,7 @@ static LRESULT CALLBACK switchWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 // does (WM_HSCROLL with SB_LINELEFT / SB_PAGERIGHT / SB_THUMBTRACK..., position in the high word) and,
 // like a scroll bar, never moves on its own: the owner clamps and writes the position back with kSetPos.
 namespace kuro_slider {
-constexpr const wchar_t* kClass = L"KuroCatSliderClass";
+constexpr const wchar_t* kClass = L"OfflineCompanionNativeSliderClass";
 constexpr UINT kGetPos = WM_USER + 101;      // -> position
 constexpr UINT kSetPos = WM_USER + 102;      // wParam = position (clamped to the range), redraws
 constexpr UINT kSetRange = WM_USER + 103;    // wParam = minimum, lParam = maximum
@@ -3768,7 +3081,7 @@ inline void ensureClass() {
 // The pop-up list of a drop-down gets a hairline in the theme's border colour and a soft shadow instead
 // of the raised system frame. The items themselves are painted by WM_DRAWITEM in settingsWndProc.
 // The list is not a child window of its drop-down, so each list keeps a note of which one it belongs to.
-static const wchar_t* const kComboProp = L"KuroCatCombo";
+static const wchar_t* const kComboProp = L"OfflineCompanionNativeCombo";
 
 // After a click closed the list: the click made on the drop-down's own field, the one that chose a
 // row, or the one made elsewhere. All of them leave the drop-down without the focus, as a click on
@@ -4170,31 +3483,13 @@ enum CtrlId : int {
     ID_CHK_DRAG_ANIM,
     ID_CHK_ANGER,
     ID_CHK_PET_INTERACTION,
-    ID_BTN_WEBSITE,
-    ID_BTN_WORKSHOP,
-    ID_BTN_GITHUB,
+    ID_BTN_LICENSE,
     ID_BTN_OPEN_SKINS_DIR,
     ID_TAB_0,
     ID_TAB_1,
     ID_TAB_2,
     ID_HEADER_SUB
 };
-
-static Gdiplus::Bitmap* getRewardQrBitmap() {
-    static Gdiplus::Bitmap* bmp = []() -> Gdiplus::Bitmap* {
-        HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, kuro_reward::kRewardQrPngSize);
-        if (!hMem) return nullptr;
-        void* ptr = GlobalLock(hMem);
-        if (ptr) { std::memcpy(ptr, kuro_reward::kRewardQrPng, kuro_reward::kRewardQrPngSize); GlobalUnlock(hMem); }
-        IStream* stream = nullptr;
-        if (FAILED(CreateStreamOnHGlobal(hMem, TRUE, &stream)) || !stream) { GlobalFree(hMem); return nullptr; }
-        Gdiplus::Bitmap* out = Gdiplus::Bitmap::FromStream(stream);
-        stream->Release();
-        if (!out || out->GetLastStatus() != Gdiplus::Ok) { delete out; return nullptr; }
-        return out;
-    }();
-    return bmp;
-}
 
 bool isWindowsDarkMode() {
     HKEY hKey = nullptr;
@@ -4413,7 +3708,6 @@ void rebuildCombosAndSync(AppState& app) {
 } // namespace settings_ui
 
 void showSettingsWindow(AppState& app);
-void showChangelogWindow(AppState& app);
 static void fillGamepadSettings(HWND combo,int lang);
 
 void refreshSettingsWindow(AppState& app) {
@@ -4565,7 +3859,6 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                     g.FillPath(&fill, &p);
                     g.DrawPath(&border, &p);
 
-                    // Tab 2: Support Author (warm native card + centered crisp WeChat Reward QR)
                     if (app->settingsTab == 2) {
                         const int lang = app->settings.language;
                         auto tr = [&](const wchar_t* zh, const wchar_t* eng, const wchar_t* ru) -> const wchar_t* { return pickLang(lang, zh, eng, ru); };
@@ -4573,43 +3866,17 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                         HGDIOBJ oldF = app->settingsTitleFont ? SelectObject(hdc, app->settingsTitleFont) : nullptr;
                         SetTextColor(hdc, dk ? RGB(245, 245, 247) : RGB(19, 19, 22));
                         RECT hRc = { (LONG)(cx + px(18)), (LONG)(cy + px(14)), (LONG)(cx + cardW - px(18)), (LONG)(cy + px(38)) };
-                        DrawTextW(hdc, tr(L"\u611F\u8C22\u559C\u6B22 KuroCat \U0001F43E", L"Thank you for loving KuroCat \U0001F43E", L"Спасибо за любовь к KuroCat \U0001F43E"),
+                DrawTextW(hdc, L"OfflineCompanion Native",
                                   -1, &hRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
                         if (app->settingsSubFont) SelectObject(hdc, app->settingsSubFont);
                         SetTextColor(hdc, dk ? RGB(158, 158, 166) : RGB(110, 110, 115));
-                        RECT nRc = { (LONG)(cx + px(26)), (LONG)(cy + px(40)), (LONG)(cx + cardW - px(26)), (LONG)(cy + px(84)) };
-                        DrawTextW(hdc, tr(
-                            L"KuroCat \u5B8C\u5168\u514D\u8D39\u5F00\u6E90\u3001\u65E0\u5E7F\u544A\u3001\u96F6\u9690\u79C1\u6536\u96C6\u3002\u5982\u679C\u8FD9\u53EA\u5C0F\u732B\u966A\u4F34\u4E86\u4F60\u7684\u65E5\u5E38\u5DE5\u4F5C\u3001\u5B66\u4E60\u4E0E\u76F4\u64AD\uFF0C\u6B22\u8FCE\u5FAE\u4FE1\u626B\u7801\u8BF7\u4F5C\u8005\u559D\u676F\u5496\u5561 \u2615",
-                            L"KuroCat is free, open-source, ad-free, and zero-telemetry. If this little cat keeps you company during work, study, or streams, scan with WeChat to buy the author a coffee \u2615",
-                            L"KuroCat полностью бесплатен, с открытым исходным кодом и без телеметрии. Если котёнок радует вас во время работы или стримов, поддержите автора через WeChat \u2615"),
-                            -1, &nRc, DT_CENTER | DT_WORDBREAK);
-
-                        // Pure-white rounded frame so QR stays 100% scannable even in Dark Mode
-                        float qrBoxW = px(236), qrBoxH = px(254);
-                        float qrBoxX = cx + (cardW - qrBoxW) * 0.5f;
-                        float qrBoxY = cy + px(88);
-                        Gdiplus::GraphicsPath qrPath;
-                        addGdipRoundedRect(qrPath, qrBoxX, qrBoxY, qrBoxW, qrBoxH, px(12));
-                        Gdiplus::SolidBrush qrBg(Gdiplus::Color(255, 255, 255, 255));
-                        Gdiplus::Pen qrBorder(Gdiplus::Color(255, 228, 228, 234), 1.0f);
-                        g.FillPath(&qrBg, &qrPath);
-                        if (Gdiplus::Bitmap* qrBmp = settings_ui::getRewardQrBitmap()) {
-                            Gdiplus::GraphicsState qs = g.Save();
-                            g.SetClip(&qrPath);
-                            g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-                            float pad = px(6);
-                            g.DrawImage(qrBmp, Gdiplus::RectF(qrBoxX + pad, qrBoxY + pad, qrBoxW - pad * 2.0f, qrBoxH - pad * 2.0f));
-                            g.Restore(qs);
-                        }
-                        g.DrawPath(&qrBorder, &qrPath);
-
-                        RECT cRc = { (LONG)(cx + px(18)), (LONG)(qrBoxY + qrBoxH + px(8)), (LONG)(cx + cardW - px(18)), (LONG)(qrBoxY + qrBoxH + px(28)) };
-                        DrawTextW(hdc, tr(
-                            L"\u6253\u5F00\u5FAE\u4FE1\u626B\u4E00\u626B\u8D5E\u8D4F \u00B7 \u4E5F\u6B22\u8FCE\u53BB GitHub \u70B9\u9897 \u2B50 Star",
-                            L"Scan with WeChat \u00B7 Stars on GitHub are warmly appreciated \u2B50",
-                            L"Сканируйте в WeChat \u00B7 Будем рады звёздочке на GitHub \u2B50"),
-                            -1, &cRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                RECT nRc = { (LONG)(cx + px(26)), (LONG)(cy + px(68)), (LONG)(cx + cardW - px(26)), (LONG)(cy + cardH - px(12)) };
+                DrawTextW(hdc, tr(
+                    L"基于 KuroCat v1.9.2 的独立离线版\n\n原作 © 2026 chanke17 · MIT License\n\n保留原生键鼠互动、动态渲染及本地皮肤。\n已移除在线更新与在线商店。\n\n本版本与 KuroCat 原版分别保存配置。\n请勿在屏幕共享时展示敏感输入。",
+                    L"Independent offline build based on KuroCat v1.9.2\n\nOriginal © 2026 chanke17 · MIT License\n\nNative input, rendering and local skins.\nNo online updater or marketplace.\nSettings are separate from KuroCat.\n\nAvoid displaying sensitive input while sharing your screen.",
+                    L"Автономная версия на основе KuroCat v1.9.2\n\n© 2026 chanke17 · MIT License\n\nЛокальные скины и отдельные настройки.\nОнлайн-обновления отключены."),
+                    -1, &nRc, DT_CENTER | DT_WORDBREAK);
                         if (oldF) SelectObject(hdc, oldF);
                     }
                 }
@@ -5197,7 +4464,7 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                         app->settings.saveToRegistry();
                         if (app->settings.fullClickThrough) {
                             showTrayBalloon(*app,
-                                pickLang(app->settings.language, L"KuroCat \u5DF2\u5F00\u542F\u5B8C\u5168\u9F20\u6807\u7A7F\u900F", L"KuroCat full click-through is on", L"KuroCat: клики полностью проходят сквозь кота"),
+                                pickLang(app->settings.language, L"OfflineCompanionNative \u5DF2\u5F00\u542F\u5B8C\u5168\u9F20\u6807\u7A7F\u900F", L"OfflineCompanionNative full click-through is on", L"OfflineCompanionNative: клики полностью проходят сквозь кота"),
                                 pickLang(app->settings.language, L"\u53D6\u6D88\u65B9\u5F0F\uFF1A\u6309 Ctrl+Alt+Shift+P\uFF0C\u6216\u6309\u4F4F Alt \u952E\u53F3\u952E\u5C0F\u732B\uFF0C\u6216\u70B9\u53F3\u4E0B\u89D2\u6258\u76D8\u56FE\u6807", L"Turn it off: press Ctrl+Alt+Shift+P, hold Alt and right-click the cat, or click the tray icon", L"Как выключить: нажмите Ctrl+Alt+Shift+P, зажмите Alt и щёлкните ПКМ по коту или нажмите на значок в трее"));
                         }
                         break;
@@ -5219,15 +4486,30 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                         app->settings.saveToRegistry();
                         applyOBSMode(*app);
                         break;
-                    case ID_BTN_WEBSITE:
-                        ShellExecuteW(nullptr, L"open", L"https://kurocat.cc", nullptr, nullptr, SW_SHOWNORMAL);
-                        break;
-                    case ID_BTN_WORKSHOP:
-                        ShellExecuteW(nullptr, L"open", L"https://workshop.kurocat.cc/", nullptr, nullptr, SW_SHOWNORMAL);
-                        break;
-                    case ID_BTN_GITHUB:
-                        ShellExecuteW(nullptr, L"open", L"https://github.com/chanke17/KuroCat", nullptr, nullptr, SW_SHOWNORMAL);
-                        break;
+                case ID_BTN_LICENSE:
+                    MessageBoxW(hwnd, LR"MIT(MIT License
+
+Copyright (c) 2026 chanke17
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+)MIT", L"KuroCat · MIT License", MB_ICONINFORMATION | MB_OK);
+                    break;
                     case ID_BTN_OPEN_SKINS_DIR:
                         SkinLibrary::ensureDir();
                         ShellExecuteW(nullptr, L"open", SkinLibrary::dir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -5320,7 +4602,7 @@ void showSettingsWindow(AppState& app) {
     int posX = std::max((int)work.left, (int)(work.left + work.right - winW) / 2);
     int posY = std::max((int)work.top, (int)(work.top + work.bottom - winH) / 2);
     HWND win = CreateWindowExW(0, SETTINGS_WINDOW_CLASS,
-        tr(L"KuroCat \u8BBE\u7F6E", L"KuroCat Settings", L"Настройки KuroCat"), style,
+        tr(L"OfflineCompanionNative \u8BBE\u7F6E", L"OfflineCompanionNative Settings", L"Настройки OfflineCompanionNative"), style,
         posX, posY,
         winW, winH, nullptr, nullptr, inst, nullptr);
     if (!win) return;
@@ -5358,13 +4640,13 @@ void showSettingsWindow(AppState& app) {
 
     using namespace settings_ui;
     // Minimal Typographic Header
-    addCtrl(L"STATIC", tr(L"KuroCat \u8BBE\u7F6E", L"KuroCat Settings", L"Настройки KuroCat"), SS_LEFT, 20, 12, 260, 22, 0, app.settingsTitleFont);
+    addCtrl(L"STATIC", tr(L"OfflineCompanionNative \u8BBE\u7F6E", L"OfflineCompanionNative Settings", L"Настройки OfflineCompanionNative"), SS_LEFT, 20, 12, 260, 22, 0, app.settingsTitleFont);
     addCtrl(L"STATIC", L"", SS_LEFT | SS_ENDELLIPSIS | SS_NOPREFIX, 20, 36, 410, 16, ID_HEADER_SUB, app.settingsSubFont);
 
     // 3-Tab Minimal Segmented Bar ((480 - 6) / 3 = 158)
     addCtrl(L"BUTTON", tr(L"\u5916\u89C2\u4E0E\u58F0\u97F3", L"Appearance & Sound", L"Вид и звук"), BS_OWNERDRAW | WS_TABSTOP, 23, 65, 158, 26, ID_TAB_0);
     addCtrl(L"BUTTON", tr(L"\u4E92\u52A8\u4E0E\u7CFB\u7EDF", L"Interaction & System", L"Поведение и система"), BS_OWNERDRAW | WS_TABSTOP, 181, 65, 158, 26, ID_TAB_1);
-    addCtrl(L"BUTTON", tr(L"\u8D5E\u8D4F\u4F5C\u8005", L"Support Author", L"Поддержать"), BS_OWNERDRAW | WS_TABSTOP, 339, 65, 158, 26, ID_TAB_2);
+    addCtrl(L"BUTTON", tr(L"关于", L"About", L"О программе"), BS_OWNERDRAW | WS_TABSTOP, 339, 65, 158, 26, ID_TAB_2);
 
     int y = 0;
     auto mid = [&](int h) { return y + (24 - h) / 2; };
@@ -5538,10 +4820,7 @@ void showSettingsWindow(AppState& app) {
         addDetailCtrl(L"BUTTON", tr(L"\u542F\u52A8\u65F6\u7BA1\u7406\u5458\u8FD0\u884C", L"Run as Admin", L"Запуск от админа"), BS_AUTOCHECKBOX | WS_TABSTOP, xR, mid(22), 220, 22, ID_CHK_RUN_ADMIN);
     }
 
-    // Bottom Clean Action Bar (Website, Workshop, GitHub, Skins Dir + Import Skin...)
-    addFooterCtrl(L"BUTTON", tr(L"\u5B98\u7F51", L"Website", L"Сайт"), BS_OWNERDRAW | WS_TABSTOP, 20, H - 40, 62, 28, ID_BTN_WEBSITE);
-    addFooterCtrl(L"BUTTON", tr(L"\u76AE\u80A4\u5DE5\u574A", L"Workshop", L"Мастерская"), BS_OWNERDRAW | WS_TABSTOP, 88, H - 40, 78, 28, ID_BTN_WORKSHOP);
-    addFooterCtrl(L"BUTTON", L"GitHub \u2B50", BS_OWNERDRAW | WS_TABSTOP, 172, H - 40, 82, 28, ID_BTN_GITHUB);
+    addFooterCtrl(L"BUTTON", tr(L"开源许可", L"License", L"Лицензия"), BS_OWNERDRAW | WS_TABSTOP, 20, H - 40, 108, 28, ID_BTN_LICENSE);
     addFooterCtrl(L"BUTTON", tr(L"\u76AE\u80A4\u76EE\u5F55", L"Skins Dir", L"Папка"), BS_OWNERDRAW | WS_TABSTOP, 260, H - 40, 84, 28, ID_BTN_OPEN_SKINS_DIR);
     addFooterCtrl(L"BUTTON", tr(L"\u5BFC\u5165\u76AE\u80A4\u2026", L"Import Skin...", L"Импорт скина..."), BS_OWNERDRAW | WS_TABSTOP, 382, H - 40, 118, 28, ID_BTN_IMPORT_SKIN);
 
@@ -5550,472 +4829,6 @@ void showSettingsWindow(AppState& app) {
     switchSettingsTab(app, app.settingsTab);
     ShowWindow(win, SW_SHOWNORMAL);
     SetForegroundWindow(win);
-}
-
-namespace update_ui {
-constexpr int ID_UPD_HEADING   = 3001;
-constexpr int ID_UPD_BODY      = 3002;
-constexpr int ID_UPD_SECONDARY = 3003;
-#ifndef DM_GETDEFID
-#define DM_GETDEFID (WM_USER + 0)
-#endif
-#ifndef DC_HASDEFID
-#define DC_HASDEFID 0x534B
-#endif
-
-float monitorDpiScale(HMONITOR mon) {
-    if (mon) {
-        if (HMODULE shcore = LoadLibraryW(L"shcore.dll")) {
-            using GetDpiForMonFn = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
-            auto fn = (GetDpiForMonFn)(void*)GetProcAddress(shcore, "GetDpiForMonitor");
-            UINT dx = 96, dy = 96;
-            bool ok = (fn && SUCCEEDED(fn(mon, 0 /* MDT_EFFECTIVE_DPI */, &dx, &dy)) && dy > 0);
-            FreeLibrary(shcore);
-            if (ok) return (float)dy / 96.0f;
-        }
-    }
-    HDC screen = GetDC(nullptr);
-    float s = screen ? (GetDeviceCaps(screen, LOGPIXELSY) / 96.0f) : 1.0f;
-    if (screen) ReleaseDC(nullptr, screen);
-    return s > 0.0f ? s : 1.0f;
-}
-
-int measureTextWidth(HWND refWnd, HFONT font, const std::wstring& text) {
-    if (text.empty()) return 0;
-    HDC screen = GetDC(refWnd);
-    HDC mem = CreateCompatibleDC(screen);
-    HGDIOBJ oldF = mem ? SelectObject(mem, font) : nullptr;
-    RECT rc = { 0, 0, 0, 0 };
-    if (mem) {
-        DrawTextW(mem, text.c_str(), (int)text.size(), &rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(mem, oldF);
-        DeleteDC(mem);
-    }
-    if (screen) ReleaseDC(refWnd, screen);
-    return (int)(rc.right - rc.left);
-}
-
-int measureWrappedTextHeight(HWND refWnd, HFONT font, const std::wstring& text, int widthPx) {
-    if (text.empty()) return 0;
-    HDC screen = GetDC(refWnd);
-    HDC mem = CreateCompatibleDC(screen);
-    HGDIOBJ oldF = mem ? SelectObject(mem, font) : nullptr;
-    RECT rc = { 0, 0, std::max(40, widthPx), 0 };
-    if (mem) {
-        DrawTextW(mem, text.c_str(), (int)text.size(), &rc,
-                  DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
-        SelectObject(mem, oldF);
-        DeleteDC(mem);
-    }
-    if (screen) ReleaseDC(refWnd, screen);
-    return std::max(16, (int)(rc.bottom - rc.top));
-}
-
-void cleanupGdiResources(AppState& app) {
-    if (app.updateFont) { DeleteObject(app.updateFont); app.updateFont = nullptr; }
-    if (app.updateBoldFont) { DeleteObject(app.updateBoldFont); app.updateBoldFont = nullptr; }
-    if (app.updateHeadingFont) { DeleteObject(app.updateHeadingFont); app.updateHeadingFont = nullptr; }
-    if (app.updateBgBrush) { DeleteObject(app.updateBgBrush); app.updateBgBrush = nullptr; }
-}
-} // namespace update_ui
-
-LRESULT CALLBACK updateWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    AppState* app = g_app;
-    switch (msg) {
-        case WM_ERASEBKGND:
-            if (app && app->updateBgBrush) {
-                RECT rc = {};
-                GetClientRect(hwnd, &rc);
-                FillRect((HDC)wParam, &rc, app->updateBgBrush);
-                return TRUE;
-            }
-            break;
-        case WM_CTLCOLORSTATIC:
-            if (app && app->updateBgBrush) {
-                HDC hdc = (HDC)wParam;
-                SetBkMode(hdc, TRANSPARENT);
-                SetTextColor(hdc, app->updateDark ? RGB(236, 238, 242) : RGB(28, 30, 34));
-                return (LRESULT)app->updateBgBrush;
-            }
-            break;
-        case WM_PAINT: {
-            PAINTSTRUCT ps = {};
-            HDC hdc = BeginPaint(hwnd, &ps);
-            if (app) {
-                HDC screen = GetDC(hwnd);
-                float dpi = screen ? (GetDeviceCaps(screen, LOGPIXELSY) / 96.0f) : 1.0f;
-                if (screen) ReleaseDC(hwnd, screen);
-                int icoSz = std::max(24, (int)std::lround(36.0f * dpi));
-                int icoX = std::max(14, (int)std::lround(20.0f * dpi));
-                int icoY = std::max(14, (int)std::lround(20.0f * dpi));
-                LPCWSTR iconId = app->updateIsWarning ? IDI_WARNING : IDI_INFORMATION;
-                HICON hIco = (HICON)LoadImageW(nullptr, iconId, IMAGE_ICON, icoSz, icoSz, LR_SHARED);
-                if (!hIco) hIco = LoadIconW(nullptr, iconId);
-                if (hIco) {
-                    DrawIconEx(hdc, icoX, icoY, hIco, icoSz, icoSz, 0, nullptr, DI_NORMAL);
-                }
-            }
-            EndPaint(hwnd, &ps);
-            return 0;
-        }
-        case DM_GETDEFID:
-            if (app) return MAKELRESULT((WORD)app->updateDefaultBtnId, DC_HASDEFID);
-            break;
-        case WM_COMMAND: {
-            if (!app) return 0;
-            int id = LOWORD(wParam);
-            if (id == IDOK) {
-                UpdateDialogKind kind = app->updateDialogKind;
-                std::wstring url = app->updateDialogUrl.empty() ? UPDATE_PAGE_URL : app->updateDialogUrl;
-                if (kind == UpdateDialogKind::UpdateAvailable) {
-                    app->settings.suppressAutoUpdatePrompt = false;
-                    app->settings.saveToRegistry();
-                    DestroyWindow(hwnd);
-                    startInAppUpdate(*app);
-                } else if (kind == UpdateDialogKind::DownloadFailed) {
-                    DestroyWindow(hwnd);
-                    ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-                } else {
-                    DestroyWindow(hwnd);
-                }
-                return 0;
-            }
-            if (id == update_ui::ID_UPD_SECONDARY) {
-                std::wstring url = app->updateDialogUrl.empty() ? UPDATE_PAGE_URL : app->updateDialogUrl;
-                DestroyWindow(hwnd);
-                ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-                return 0;
-            }
-            if (id == IDCANCEL) {
-                if (app->updateDialogKind == UpdateDialogKind::UpdateAvailable) {
-                    app->settings.suppressAutoUpdatePrompt = true;
-                    app->settings.saveToRegistry();
-                }
-                DestroyWindow(hwnd);
-                return 0;
-            }
-            break;
-        }
-        case WM_CLOSE:
-            DestroyWindow(hwnd);
-            return 0;
-
-        case WM_DESTROY:
-            if (app && app->updateWnd == hwnd) {
-                app->updateWnd = nullptr;
-                app->updateDialogKind = UpdateDialogKind::None;
-                app->updateDialogUrl.clear();
-                update_ui::cleanupGdiResources(*app);
-                if (!app->replacingUpdateWnd) {
-                    restoreTopmostAfterUpdateDialog(*app);
-                }
-            }
-            return 0;
-    }
-    return DefWindowProcW(hwnd, msg, wParam, lParam);
-}
-
-void showUpdateResultWindow(AppState& app,
-                            UpdateDialogKind kind,
-                            const std::wstring& title,
-                            const std::wstring& heading,
-                            const std::wstring& body,
-                            bool isWarning,
-                            bool bringToFront,
-                            const std::wstring& url,
-                            const std::wstring& primaryLabel,
-                            const std::wstring& secondaryLabel,
-                            const std::wstring& cancelLabel) {
-    if (app.updateWnd && IsWindow(app.updateWnd)) {
-        app.replacingUpdateWnd = true;
-        DestroyWindow(app.updateWnd);
-        app.replacingUpdateWnd = false;
-    }
-    update_ui::cleanupGdiResources(app);
-
-    HINSTANCE inst = GetModuleHandleW(nullptr);
-    static bool registered = false;
-    if (!registered) {
-        WNDCLASSEXW wc = {};
-        wc.cbSize = sizeof(wc);
-        wc.lpfnWndProc = updateWndProc;
-        wc.hInstance = inst;
-        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
-        wc.lpszClassName = UPDATE_WINDOW_CLASS;
-        registered = RegisterClassExW(&wc) != 0;
-    }
-
-    POINT curPt = {};
-    GetCursorPos(&curPt);
-    HWND fg = GetForegroundWindow();
-    HMONITOR mon = (fg && IsWindow(fg) && IsWindowVisible(fg) && fg != app.hwnd && fg != app.menuOwnerHwnd)
-        ? MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST)
-        : MonitorFromPoint(curPt, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO mi = {};
-    mi.cbSize = sizeof(mi);
-    RECT work = {};
-    if (GetMonitorInfoW(mon, &mi)) {
-        work = mi.rcWork;
-    } else {
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    }
-
-    float dpiScale = update_ui::monitorDpiScale(mon);
-    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
-    RECT frameRc = { 0, 0, 0, 0 };
-    AdjustWindowRectEx(&frameRc, style, FALSE, 0);
-    int frameW = frameRc.right - frameRc.left, frameH = frameRc.bottom - frameRc.top;
-    int maxClientW = std::max(320, (int)(work.right - work.left) - frameW - 24);
-    int maxClientH = std::max(180, (int)(work.bottom - work.top) - frameH - 24);
-    const int baseW = 472;
-    float k = std::min(dpiScale, (float)maxClientW / (float)baseW);
-    if (k < 0.65f) k = 0.65f;
-    auto px = [&](int v) { return (int)std::lround(v * k); };
-
-    app.updateDark = settings_ui::isWindowsDarkMode();
-    app.updateIsWarning = isWarning;
-    app.updateDialogKind = kind;
-    app.updateDialogUrl = url;
-    app.updateDefaultBtnId = IDOK;
-    app.updateBgBrush = CreateSolidBrush(app.updateDark ? RGB(32, 32, 36) : RGB(246, 246, 248));
-    app.updateFont = CreateFontW(-px(13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    app.updateBoldFont = CreateFontW(-px(13), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    app.updateHeadingFont = CreateFontW(-px(15), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-
-    int clientW = px(baseW);
-    int textX = px(72);
-    int textW = std::max(120, clientW - textX - px(22));
-    int headH = update_ui::measureWrappedTextHeight(nullptr, app.updateHeadingFont, heading, textW) + px(2);
-    int bodyH = update_ui::measureWrappedTextHeight(nullptr, app.updateFont, body, textW) + px(6);
-    int btnH = px(28);
-    int btnY = std::max(px(72), px(20) + headH + px(8) + bodyH + px(18));
-    int clientH = std::min(maxClientH, btnY + btnH + px(18));
-    if (clientH < btnY + btnH + px(12)) {
-        btnY = std::max(px(40), clientH - btnH - px(14));
-        bodyH = std::max(px(24), btnY - (px(20) + headH + px(8) + px(10)));
-    }
-
-    RECT rc = { 0, 0, clientW, clientH };
-    AdjustWindowRectEx(&rc, style, FALSE, 0);
-    int winW = rc.right - rc.left, winH = rc.bottom - rc.top;
-    int posX = std::max((int)work.left, (int)(work.left + work.right - winW) / 2);
-    int posY = std::max((int)work.top, (int)(work.top + work.bottom - winH) / 2);
-
-    // Yield topmost on the cat / dressing room before showing the non-modal dialog so the
-    // dialog is never obscured by the overlay window while remaining non-topmost itself.
-    demoteTopmostForUpdateDialog(app);
-
-    HWND win = CreateWindowExW(0, UPDATE_WINDOW_CLASS, title.c_str(), style,
-        posX, posY, winW, winH, nullptr, nullptr, inst, nullptr);
-    if (!win) {
-        update_ui::cleanupGdiResources(app);
-        app.updateDialogKind = UpdateDialogKind::None;
-        app.updateDialogUrl.clear();
-        restoreTopmostAfterUpdateDialog(app);
-        return;
-    }
-    app.updateWnd = win;
-    settings_ui::applyDwmDarkTitleBar(win, app.updateDark);
-
-    HWND hHead = CreateWindowExW(0, L"STATIC", heading.c_str(),
-        WS_CHILD | WS_VISIBLE | SS_LEFT | SS_EDITCONTROL | SS_NOPREFIX,
-        textX, px(20), textW, headH, win, (HMENU)(INT_PTR)update_ui::ID_UPD_HEADING, inst, nullptr);
-    if (hHead) SendMessageW(hHead, WM_SETFONT, (WPARAM)app.updateHeadingFont, TRUE);
-
-    HWND hBody = CreateWindowExW(0, L"STATIC", body.c_str(),
-        WS_CHILD | WS_VISIBLE | SS_LEFT | SS_EDITCONTROL | SS_NOPREFIX,
-        textX, px(20) + headH + px(8), textW, bodyH, win, (HMENU)(INT_PTR)update_ui::ID_UPD_BODY, inst, nullptr);
-    if (hBody) SendMessageW(hBody, WM_SETFONT, (WPARAM)app.updateFont, TRUE);
-
-    int rightEdge = clientW - px(20);
-    int btnGap = px(8);
-    auto addBtn = [&](const std::wstring& label, int id, bool isDefault) {
-        if (label.empty()) return;
-        HFONT fnt = isDefault ? app.updateBoldFont : app.updateFont;
-        int measuredW = update_ui::measureTextWidth(win, fnt, label);
-        int bw = std::clamp(measuredW + px(28), px(84), px(176));
-        rightEdge -= bw;
-        HWND b = CreateWindowExW(0, L"BUTTON", label.c_str(),
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | (isDefault ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON),
-            rightEdge, btnY, bw, btnH, win, (HMENU)(INT_PTR)id, inst, nullptr);
-        if (b) SendMessageW(b, WM_SETFONT, (WPARAM)fnt, TRUE);
-        rightEdge -= btnGap;
-    };
-
-    // Add right-to-left: Cancel -> Secondary -> Primary
-    addBtn(cancelLabel, IDCANCEL, false);
-    addBtn(secondaryLabel, update_ui::ID_UPD_SECONDARY, false);
-    addBtn(primaryLabel, IDOK, true);
-
-    bool fullscreenFg = isForegroundFullscreen(app.hwnd);
-    bool shouldSurface = bringToFront || !fullscreenFg;
-    ShowWindow(win, SW_SHOWNOACTIVATE);
-    if (shouldSurface) {
-        // Briefly raise via HWND_TOPMOST -> HWND_NOTOPMOST so the dialog appears visibly
-        // above normal windows the user switched to, without staying permanently topmost.
-        SetWindowPos(win, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        SetWindowPos(win, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    } else {
-        SetWindowPos(win, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    }
-    if (app.hwnd && IsWindow(app.hwnd) && app.isVisible && !app.hiddenByFullscreen &&
-        !(app.settings.obsCaptureMode == 1 && app.settings.obsHideDesktop)) {
-        SetWindowPos(app.hwnd, win, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-    }
-    if (shouldSurface) {
-        AllowSetForegroundWindow(ASFW_ANY);
-        BringWindowToTop(win);
-        SetForegroundWindow(win);
-        if (GetForegroundWindow() == win) {
-            if (HWND defBtn = GetDlgItem(win, IDOK)) SetFocus(defBtn);
-        }
-    }
-}
-
-void showChangelogWindow(AppState& app) {
-    const int lang = app.settings.language;
-    std::string verUtf8;
-    for (wchar_t ch : std::wstring(APP_VERSION)) verUtf8.push_back((char)ch);
-    app.settings.lastSeenChangelogVersion = verUtf8;
-    app.settings.saveToRegistry();
-
-    std::wstring title = (lang == UI_LANG_EN)
-        ? (L"KuroCat v" + std::wstring(APP_VERSION) + L" What's New")
-        : (lang == UI_LANG_RU)
-        ? (L"KuroCat v" + std::wstring(APP_VERSION) + L": что нового")
-        : (L"KuroCat v" + std::wstring(APP_VERSION) + L" \u66F4\u65B0\u65E5\u5FD7");
-    std::wstring heading = (lang == UI_LANG_EN)
-        ? (L"Welcome to KuroCat v" + std::wstring(APP_VERSION))
-        : (lang == UI_LANG_RU)
-        ? (L"Добро пожаловать в KuroCat v" + std::wstring(APP_VERSION))
-        : (L"\u6B22\u8FCE\u4F7F\u7528 KuroCat v" + std::wstring(APP_VERSION) + L"\uFF01\u672C\u6B21\u6838\u5FC3\u5347\u7EA7\uFF1A");
-    std::wstring body = pickLang(lang,
-        L"• 修复顶头切换猫咪动画（#151）：彻底修复睡眠/闲置状态下切换皮肤时顶头动画被回退中断、皮肤增删后缓存未即时刷新及帧循环唤醒时序问题。\n\n"
-        L"• 修复 OBS 透明直播捕获与多屏视线校准（#89）：修复开启「隐藏桌面 + OBS 透明直播捕获」及异形/负坐标多显示器 DPI 场景下屏外坐标污染导致的窗口位置漂移与眼神追踪方向错位。\n\n"
-        L"• 皮肤工坊复刻经典默认狸花猫（#181）：初代内置狸花猫已官方复刻上架皮肤工坊，可随时下载导入。",
-        L"• Fixed Head-Bump Skin Swap Animation (#151): Fixed an issue where switching skins while sleeping or idle could interrupt or skip the head-bump transition, along with stale skin caches and frame-loop wake timing across all platforms.\n\n"
-        L"• Fixed OBS Transparent Capture & Multi-Monitor Gaze (#89): Fixed window anchor drift and off-target eye tracking caused by off-screen parking coordinates under Hide Desktop + Transparent Live Capture and negative/mixed-DPI multi-monitor layouts.\n\n"
-        L"• Classic Default Tabby in Workshop (#181): The original built-in tabby cat is now officially recreated and available in the Skin Workshop.",
-        L"• Исправлена анимация смены скина с ударом головой (#151): устранены прерывания анимации в режиме сна/простоя, устаревший кэш скинов и сбои пробуждения цикла кадров на всех платформах.\n\n"
-        L"• Исправлено отслеживание взгляда в режиме OBS с скрытием рабочего стола (#89): устранены смещение позиции окна и неверное направление взгляда при скрытии за пределы экрана и на многомониторных конфигурациях с разным DPI.\n\n"
-        L"• Классический полосатый кот в Мастерской (#181): оригинальный встроенный полосатый кот официально воссоздан и доступен в Мастерской скинов."
-    );
-    showUpdateResultWindow(
-        app, UpdateDialogKind::UpToDate, title, heading, body, false, false,
-        L"", pickLang(lang,L"知道了",L"Got It",L"Понятно"), L"", L"");
-}
-
-void handleUpdateCheckResult(AppState& app, const UpdateCheckResult& res) {
-    const int lang = app.settings.language;
-    if (res.ok && res.hasUpdate) {
-        app.availableUpdateVersion = res.latestTag;
-        app.availableUpdateUrl = res.releaseUrl;
-        app.availableUpdateSha256 = res.sha256;
-        app.availableUpdateGithubPath = res.githubPath;
-        app.availableUpdateMirrorPath = res.mirrorPath;
-        if (!res.manual && app.settings.suppressAutoUpdatePrompt) return;
-
-        // No Russian notes are published; Russian falls back to the English notes.
-        std::wstring rawNotes = (lang != UI_LANG_ZH)
-            ? (!res.notesEn.empty() ? res.notesEn : (!res.notes.empty() ? res.notes : res.notesZh))
-            : (!res.notesZh.empty() ? res.notesZh : (!res.notes.empty() ? res.notes : res.notesEn));
-        std::wstring releaseNotes = formatReleaseNotes(rawNotes);
-        std::wstring notesBlock;
-        if (!releaseNotes.empty()) {
-            notesBlock = (pickLang(lang, L"\n\n\u66F4\u65B0\u5185\u5BB9\uFF1A\n", L"\n\nWhat's New:\n", L"\n\nЧто нового:\n")) + releaseNotes;
-        }
-
-        std::wstring title = pickLang(lang, L"KuroCat \u66F4\u65B0\u63D0\u9192", L"KuroCat Update Available", L"Доступно обновление KuroCat");
-        std::wstring heading = (lang == UI_LANG_EN)
-            ? (L"New KuroCat version " + res.latestTag + L" is available")
-            : (lang == UI_LANG_RU)
-            ? (L"Доступна новая версия KuroCat " + res.latestTag)
-            : (L"\u53D1\u73B0 KuroCat \u65B0\u7248\u672C " + res.latestTag);
-        std::wstring body = (lang == UI_LANG_EN)
-            ? (L"Current version: v" + std::wstring(APP_VERSION)
-                + L"\nRunning executable: " + currentExePath()
-                + notesBlock
-                + L"\n\nIf you already downloaded the new version, double-click the new exe to replace this copy automatically."
-                + L"\n\nClick \"Update Now\" to download, update, and restart automatically.\nClick \"Later\" to stop automatic update prompts (you can still check manually from the menu).")
-            : (lang == UI_LANG_RU)
-            ? (L"Текущая версия: v" + std::wstring(APP_VERSION)
-                + L"\nЗапущенный файл: " + currentExePath()
-                + notesBlock
-                + L"\n\nЕсли новая версия уже скачана, просто запустите новый exe — он сам заменит эту копию."
-                + L"\n\nНажмите «Обновить сейчас», чтобы скачать обновление, установить его и перезапустить программу.\nНажмите «Не сейчас», чтобы больше не показывать автоматические напоминания (проверить вручную можно из меню).")
-            : (L"\u5F53\u524D\u7248\u672C\uFF1Av" + std::wstring(APP_VERSION)
-                + L"\n\u5F53\u524D\u8FD0\u884C\u7684\u7A0B\u5E8F\uFF1A" + currentExePath()
-                + notesBlock
-                + L"\n\n\u5982\u679C\u4F60\u5DF2\u7ECF\u4E0B\u8F7D\u8FC7\u65B0\u7248\uFF0C\u76F4\u63A5\u53CC\u51FB\u65B0\u7248 exe \u5373\u53EF\u81EA\u52A8\u66FF\u6362\u6389\u8FD9\u4E2A\u65E7\u7248\u3002"
-                + L"\n\n\u70B9\u51FB\u300C\u7ACB\u5373\u66F4\u65B0\u300D\u5C06\u81EA\u52A8\u4E0B\u8F7D\u5E76\u66F4\u65B0\u91CD\u542F\uFF1B\n\u70B9\u51FB\u300C\u6682\u4E0D\u66F4\u65B0\u300D\u540E\u7EED\u5C06\u4E0D\u518D\u81EA\u52A8\u5F39\u7A97\u63D0\u9192\uFF08\u968F\u65F6\u53EF\u5728\u53F3\u952E\u83DC\u5355\u70B9\u51FB\u300C\u68C0\u67E5\u66F4\u65B0\u300D\uFF09\u3002");
-        const bool canAutoInstall = kuro_update::isLowerHex64(res.sha256);
-        if (!canAutoInstall) {
-            // GitHub (the source of the checksum) was unreachable: offer the download page only.
-            body += pickLang(lang, L"\n\n\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5 GitHub \u6821\u9A8C\u66F4\u65B0\u5305\uFF0C\u4E0D\u80FD\u81EA\u52A8\u5B89\u88C5\uFF1B\u70B9\u51FB\u300C\u7ACB\u5373\u66F4\u65B0\u300D\u5C06\u6253\u5F00\u4E0B\u8F7D\u9875\u3002",
-                 L"\n\nAutomatic install is unavailable right now because the update could not be verified against GitHub. \"Update Now\" will open the download page instead.", L"\n\nСейчас не удаётся проверить обновление через GitHub, поэтому автоматическая установка недоступна. «Обновить сейчас» откроет страницу загрузки.");
-        }
-        showUpdateResultWindow(
-            app, UpdateDialogKind::UpdateAvailable, title, heading, body, false, res.manual,
-            res.releaseUrl,
-            pickLang(lang, L"\u7ACB\u5373\u66F4\u65B0", L"Update Now", L"Обновить сейчас"),
-            pickLang(lang, L"\u6253\u5F00\u4E0B\u8F7D\u9875", L"Download Page", L"Страница загрузки"),
-            pickLang(lang, L"\u6682\u4E0D\u66F4\u65B0", L"Later", L"Не сейчас"));
-    } else if (res.manual) {
-        if (res.ok) {
-            std::wstring title = pickLang(lang, L"KuroCat \u68C0\u67E5\u66F4\u65B0", L"KuroCat Check for Updates", L"KuroCat: проверка обновлений");
-            std::wstring heading = pickLang(lang, L"\u5DF2\u662F\u6700\u65B0\u7248\u672C", L"You are up to date", L"У вас последняя версия");
-            std::wstring body = (lang == UI_LANG_EN)
-                ? (L"Current version v" + std::wstring(APP_VERSION) + L" is already the latest version.")
-                : (lang == UI_LANG_RU)
-                ? (L"Версия v" + std::wstring(APP_VERSION) + L" — последняя.")
-                : (L"\u5F53\u524D\u7248\u672C v" + std::wstring(APP_VERSION) + L" \u5DF2\u662F\u6700\u65B0\u7248\u672C\u3002");
-            showUpdateResultWindow(
-                app, UpdateDialogKind::UpToDate, title, heading, body, false, true,
-                UPDATE_PAGE_URL,
-                pickLang(lang, L"\u597D", L"OK", L"ОК"), L"", L"");
-        } else {
-            std::wstring title = pickLang(lang, L"KuroCat \u68C0\u67E5\u66F4\u65B0", L"KuroCat Check for Updates", L"KuroCat: проверка обновлений");
-            std::wstring heading = pickLang(lang, L"\u65E0\u6CD5\u8FDE\u63A5\u5230\u66F4\u65B0\u670D\u52A1\u5668", L"Unable to check for updates", L"Не удалось проверить обновления");
-            std::wstring body = pickLang(lang, L"\u65E0\u6CD5\u8FDE\u63A5\u5230\u66F4\u65B0\u670D\u52A1\u5668\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u6216\u68C0\u67E5\u7F51\u7EDC\u3002",
-                 L"Could not reach the update server. Please check your network connection and try again later.", L"Не удалось связаться с сервером обновлений. Проверьте подключение к сети и попробуйте позже.");
-            showUpdateResultWindow(
-                app, UpdateDialogKind::CheckFailed, title, heading, body, true, true,
-                UPDATE_PAGE_URL,
-                pickLang(lang, L"\u597D", L"OK", L"ОК"),
-                pickLang(lang, L"\u6253\u5F00\u4E0B\u8F7D\u9875", L"Download Page", L"Страница загрузки"),
-                L"");
-        }
-    }
-}
-
-void handleUpdateDownloadResult(AppState& app, const UpdateDownloadResult& res) {
-    bool launched = false;
-    if (res.ok && !res.newExePath.empty() && !res.targetExePath.empty()) {
-        std::wstring args = L"--apply-update " + std::to_wstring(GetCurrentProcessId())
-                          + L" \"" + res.targetExePath + L"\"";
-        launched = launchProcessArgs(res.newExePath, args);
-    }
-    if (launched) {
-        quitApp(app);
-        return;
-    }
-    const int lang = app.settings.language;
-    std::wstring url = !app.availableUpdateUrl.empty() ? app.availableUpdateUrl : UPDATE_PAGE_URL;
-    std::wstring title = pickLang(lang, L"KuroCat \u81EA\u52A8\u66F4\u65B0", L"KuroCat Auto Update", L"Автообновление KuroCat");
-    std::wstring heading = pickLang(lang, L"\u81EA\u52A8\u4E0B\u8F7D\u6216\u66FF\u6362\u5B89\u88C5\u5305\u5931\u8D25", L"Automatic update failed", L"Не удалось обновить автоматически");
-    std::wstring body = pickLang(lang, L"\u81EA\u52A8\u4E0B\u8F7D\u6216\u66FF\u6362\u5B89\u88C5\u5305\u5931\u8D25\uFF0C\u662F\u5426\u6253\u5F00\u4E0B\u8F7D\u9875\u624B\u52A8\u4E0B\u8F7D\uFF1F",
-         L"Failed to download or replace the executable. Would you like to open the download page to download manually?", L"Не удалось скачать, проверить или заменить программу. Открыть страницу загрузки, чтобы обновить вручную?");
-    showUpdateResultWindow(
-        app, UpdateDialogKind::DownloadFailed, title, heading, body, true, true,
-        url,
-        pickLang(lang, L"\u6253\u5F00\u4E0B\u8F7D\u9875", L"Open Download Page", L"Открыть страницу загрузки"),
-        L"",
-        pickLang(lang, L"\u53D6\u6D88", L"Cancel", L"Отмена"));
 }
 
 void showContextMenu(AppState& app, POINT screenPt) {
@@ -6082,7 +4895,6 @@ void showContextMenu(AppState& app, POINT screenPt) {
     AppendMenuW(coatMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(coatMenu, MF_STRING, CMD_IMPORT_SKIN, tr(L"\u5BFC\u5165\u76AE\u80A4\u2026", L"Import Skin...", L"Импорт скина..."));
     AppendMenuW(coatMenu, MF_STRING, CMD_OPEN_SKINS_DIR, tr(L"\u6253\u5F00\u76AE\u80A4\u76EE\u5F55", L"Open Skins Folder", L"Открыть папку скинов"));
-    AppendMenuW(coatMenu, MF_STRING, CMD_OPEN_WORKSHOP, tr(L"\u6253\u5F00\u76AE\u80A4\u5DE5\u574A\u2026", L"Open Skin Workshop...", L"Открыть мастерскую скинов..."));
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)coatMenu, tr(L"\u732B\u54AA\u76AE\u80A4 \U0001F431", L"Cat Skin \U0001F431", L"Скин кота \U0001F431"));
 
     // 4. Plugins (.kuroplugin v1) submenu
@@ -6109,8 +4921,6 @@ void showContextMenu(AppState& app, POINT screenPt) {
                 tr(L"\u5BFC\u5165\u63D2\u4EF6 (.kuroplugin)\u2026", L"Import Plugin (.kuroplugin)...", L"Импорт плагина (.kuroplugin)..."));
     AppendMenuW(pluginMenu, MF_STRING, CMD_PLUGIN_OPEN_FOLDER,
                 tr(L"\u6253\u5F00\u63D2\u4EF6\u76EE\u5F55", L"Open Plugins Folder", L"Открыть папку плагинов"));
-    AppendMenuW(pluginMenu, MF_STRING, CMD_PLUGIN_OPEN_MARKET,
-                tr(L"\u6D4F\u89C8\u63D2\u4EF6\u5E02\u573A\u2026", L"Browse Plugin Market...", L"Открыть магазин плагинов..."));
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)pluginMenu,
                 tr(L"\u63D2\u4EF6 \U0001F9E9", L"Plugins \U0001F9E9", L"Плагины \U0001F9E9"));
 
@@ -6125,24 +4935,8 @@ void showContextMenu(AppState& app, POINT screenPt) {
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
-    // 7. Check for Updates
-    if (!app.availableUpdateVersion.empty()) {
-        std::wstring upTxt = app.isUpdating
-            ? (std::wstring(tr(L"\u23F3 \u6B63\u5728\u4E0B\u8F7D\u66F4\u65B0 ", L"\u23F3 Downloading update ", L"\u23F3 Загрузка обновления ")) + app.availableUpdateVersion + L"...")
-            : (std::wstring(tr(L"\U0001F195 \u53D1\u73B0\u65B0\u7248\u672C ", L"\U0001F195 Update Available ", L"\U0001F195 Доступно обновление ")) + app.availableUpdateVersion);
-        AppendMenuW(menu, MF_STRING | (app.isUpdating ? MF_GRAYED : 0), CMD_OPEN_UPDATE, upTxt.c_str());
-    } else if (app.isManualUpdateCheck) {
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, CMD_CHECK_UPDATE,
-            tr(L"\u23F3 \u6B63\u5728\u68C0\u67E5\u66F4\u65B0...", L"\u23F3 Checking for Updates...", L"\u23F3 Проверка обновлений..."));
-    } else {
-        std::wstring chkTxt = std::wstring(tr(L"\u68C0\u67E5\u66F4\u65B0 (v", L"Check for Updates (v", L"Проверить обновления (v")) + APP_VERSION + L")";
-        AppendMenuW(menu, MF_STRING, CMD_CHECK_UPDATE, chkTxt.c_str());
-    }
-
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-
-    // 8. Quit KuroCat
-    AppendMenuW(menu, MF_STRING, CMD_QUIT, tr(L"\u9000\u51FA KuroCat", L"Quit KuroCat", L"Выйти из KuroCat"));
+    // 8. Quit OfflineCompanionNative
+    AppendMenuW(menu, MF_STRING, CMD_QUIT, tr(L"\u9000\u51FA OfflineCompanionNative", L"Quit OfflineCompanionNative", L"Выйти из OfflineCompanionNative"));
 
     HWND menuOwner = app.menuOwnerHwnd ? app.menuOwnerHwnd : app.hwnd;
     app.inContextMenu = true;
@@ -6175,7 +4969,7 @@ void showContextMenu(AppState& app, POINT screenPt) {
             app.settings.saveToRegistry();
             if (app.settings.fullClickThrough) {
                 showTrayBalloon(app,
-                    pickLang(app.settings.language, L"KuroCat \u5DF2\u5F00\u542F\u5B8C\u5168\u9F20\u6807\u7A7F\u900F", L"KuroCat full click-through is on", L"KuroCat: клики полностью проходят сквозь кота"),
+                    pickLang(app.settings.language, L"OfflineCompanionNative \u5DF2\u5F00\u542F\u5B8C\u5168\u9F20\u6807\u7A7F\u900F", L"OfflineCompanionNative full click-through is on", L"OfflineCompanionNative: клики полностью проходят сквозь кота"),
                     pickLang(app.settings.language, L"\u53D6\u6D88\u65B9\u5F0F\uFF1A\u6309 Ctrl+Alt+Shift+P\uFF0C\u6216\u6309\u4F4F Alt \u952E\u53F3\u952E\u5C0F\u732B\uFF0C\u6216\u70B9\u53F3\u4E0B\u89D2\u6258\u76D8\u56FE\u6807", L"Turn it off: press Ctrl+Alt+Shift+P, hold Alt and right-click the cat, or click the tray icon", L"Как выключить: нажмите Ctrl+Alt+Shift+P, зажмите Alt и щёлкните ПКМ по коту или нажмите на значок в трее"));
             }
             break;
@@ -6185,9 +4979,6 @@ void showContextMenu(AppState& app, POINT screenPt) {
         case CMD_OPEN_SKINS_DIR:
             SkinLibrary::ensureDir();
             ShellExecuteW(nullptr, L"open", SkinLibrary::dir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-            break;
-        case CMD_OPEN_WORKSHOP:
-            ShellExecuteW(nullptr, L"open", L"https://workshop.kurocat.cc/", nullptr, nullptr, SW_SHOWNORMAL);
             break;
         case CMD_COAT_BLACK:
             app.settings.overrideSkinIris = false;
@@ -6214,15 +5005,6 @@ void showContextMenu(AppState& app, POINT screenPt) {
             app.settings.saveToRegistry();
             syncSkinSwapNow(app);
             break;
-        case CMD_CHECK_UPDATE:
-            if (app.menuOwnerHwnd && !app.isManualUpdateCheck) {
-                app.isManualUpdateCheck = startAsyncUpdateCheck(app.menuOwnerHwnd, true, 0);
-            }
-            break;
-        case CMD_OPEN_UPDATE: {
-            startInAppUpdate(app);
-            break;
-        }
         case CMD_RELAUNCH_ADMIN:
             // The elevated copy starts with --takeover and waits for this one to exit.
             if (relaunchSelfElevated(L"--takeover --no-elevate")) quitApp(app);
@@ -6236,9 +5018,6 @@ void showContextMenu(AppState& app, POINT screenPt) {
         case CMD_PLUGIN_OPEN_FOLDER:
             app.plugins.ensureDirectory();
             ShellExecuteW(nullptr, L"open", app.plugins.directoryWide().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-            break;
-        case CMD_PLUGIN_OPEN_MARKET:
-            ShellExecuteW(nullptr, L"open", L"https://workshop.kurocat.cc/#plugins", nullptr, nullptr, SW_SHOWNORMAL);
             break;
         case CMD_QUIT:
             quitApp(app);
@@ -6263,22 +5042,6 @@ void showContextMenu(AppState& app, POINT screenPt) {
             break;
     }
     refreshSettingsWindow(app);
-    if (app.menuOwnerHwnd && IsWindow(app.menuOwnerHwnd) && app.hwnd && IsWindow(app.hwnd)) {
-        if (app.pendingUpdateCheck) {
-            UpdateCheckResult* pending = app.pendingUpdateCheck;
-            app.pendingUpdateCheck = nullptr;
-            if (!PostMessageW(app.menuOwnerHwnd, WM_UPDATE_CHECK_DONE, 0, reinterpret_cast<LPARAM>(pending))) {
-                delete pending;
-            }
-        }
-        if (app.pendingUpdateDownload) {
-            UpdateDownloadResult* pending = app.pendingUpdateDownload;
-            app.pendingUpdateDownload = nullptr;
-            if (!PostMessageW(app.menuOwnerHwnd, WM_UPDATE_DOWNLOAD_DONE, 0, reinterpret_cast<LPARAM>(pending))) {
-                delete pending;
-            }
-        }
-    }
 }
 
 enum { PadPicker = 201, PadConfirm = 202, PadLater = 203 };
@@ -6337,7 +5100,7 @@ static LRESULT CALLBACK gamepadPromptProc(HWND hwnd,UINT msg,WPARAM wParam,LPARA
 static void showGamepadPrompt(AppState& app,int recommendation) {
     if (app.gamepadPrompt) return;
     const auto instance = GetModuleHandleW(nullptr);
-    constexpr wchar_t cls[] = L"KuroCatGamepadPicker";
+    constexpr wchar_t cls[] = L"OfflineCompanionNativeGamepadPicker";
     WNDCLASSW wc{};
     wc.lpfnWndProc = gamepadPromptProc;
     wc.hInstance = instance;
@@ -6838,11 +5601,6 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
         case WM_TIMER:
             if (wParam == TIMER_RENDER && app && hwnd == app->hwnd) renderIfDue(*app);
-            else if (wParam == TIMER_CHANGELOG && app && hwnd == app->hwnd) {
-                KillTimer(hwnd, TIMER_CHANGELOG);
-                app->changelogPending = false;
-                showChangelogWindow(*app);
-            }
             return 0;
 
         case WM_WTSSESSION_CHANGE:
@@ -7370,11 +6128,11 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 app->settings.saveToRegistry();
                 if (app->settings.fullClickThrough) {
                     showTrayBalloon(*app,
-                        pickLang(app->settings.language, L"KuroCat \u5DF2\u5F00\u542F\u5B8C\u5168\u9F20\u6807\u7A7F\u900F", L"KuroCat full click-through is on", L"KuroCat: клики полностью проходят сквозь кота"),
+                        pickLang(app->settings.language, L"OfflineCompanionNative \u5DF2\u5F00\u542F\u5B8C\u5168\u9F20\u6807\u7A7F\u900F", L"OfflineCompanionNative full click-through is on", L"OfflineCompanionNative: клики полностью проходят сквозь кота"),
                         pickLang(app->settings.language, L"\u518D\u6B21\u6309 Ctrl+Alt+Shift+P \u6216\u6309\u4F4F Alt \u53F3\u952E\u5C0F\u732B\u5373\u53EF\u53D6\u6D88", L"Press Ctrl+Alt+Shift+P again or hold Alt and right-click the cat to turn it off", L"Чтобы выключить, снова нажмите Ctrl+Alt+Shift+P или зажмите Alt и щёлкните ПКМ по коту"));
                 } else {
                     showTrayBalloon(*app,
-                        pickLang(app->settings.language, L"KuroCat \u5DF2\u53D6\u6D88\u5B8C\u5168\u9F20\u6807\u7A7F\u900F", L"KuroCat full click-through is off", L"KuroCat: пропуск кликов выключен"),
+                        pickLang(app->settings.language, L"OfflineCompanionNative \u5DF2\u53D6\u6D88\u5B8C\u5168\u9F20\u6807\u7A7F\u900F", L"OfflineCompanionNative full click-through is off", L"OfflineCompanionNative: пропуск кликов выключен"),
                         pickLang(app->settings.language, L"\u73B0\u5728\u53EF\u4EE5\u6B63\u5E38\u62D6\u52A8\u3001\u6478\u5934\u548C\u53F3\u952E\u6253\u5F00\u83DC\u5355\u4E86", L"You can drag, pet and right-click the cat as usual again", L"Кота снова можно перетаскивать, гладить и открывать меню правой кнопкой"));
                 }
             }
@@ -7382,7 +6140,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
         case WM_WAKE_EXISTING:
             if (app) {
-                // Re-launching KuroCat.exe unlocks click-through, restores visibility & opens settings menu!
+                // Re-launching OfflineCompanionNative.exe unlocks click-through, restores visibility & opens settings menu!
                 if (app->settings.fullClickThrough) {
                     app->settings.fullClickThrough = false;
                     app->settings.saveToRegistry();
@@ -7395,44 +6153,6 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 showContextMenu(*app, pt);
             }
             return 0;
-
-        case WM_UPDATE_CHECK_DONE: {
-            auto* res = reinterpret_cast<UpdateCheckResult*>(lParam);
-            if (res) {
-                if (app) {
-                    if (res->manual) app->isManualUpdateCheck = false;
-                    if (app->inContextMenu) {
-                        if (app->pendingUpdateCheck && app->pendingUpdateCheck->manual && !res->manual) {
-                            delete res;
-                        } else {
-                            delete app->pendingUpdateCheck;
-                            app->pendingUpdateCheck = res;
-                        }
-                        return 0;
-                    }
-                    handleUpdateCheckResult(*app, *res);
-                }
-                delete res;
-            }
-            return 0;
-        }
-
-        case WM_UPDATE_DOWNLOAD_DONE: {
-            auto* res = reinterpret_cast<UpdateDownloadResult*>(lParam);
-            if (res) {
-                if (app) {
-                    app->isUpdating = false;
-                    if (app->inContextMenu) {
-                        delete app->pendingUpdateDownload;
-                        app->pendingUpdateDownload = res;
-                        return 0;
-                    }
-                    handleUpdateDownloadResult(*app, *res);
-                }
-                delete res;
-            }
-            return 0;
-        }
 
         case WM_ERASEBKGND:
             if (app && hwnd == app->hwnd) {
@@ -7526,15 +6246,6 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                         DestroyWindow(app->menuOwnerHwnd);
                         app->menuOwnerHwnd = nullptr;
                     }
-                    if (app->updateWnd && IsWindow(app->updateWnd)) {
-                        app->replacingUpdateWnd = true;
-                        DestroyWindow(app->updateWnd);
-                        app->replacingUpdateWnd = false;
-                    }
-                    delete app->pendingUpdateCheck;
-                    app->pendingUpdateCheck = nullptr;
-                    delete app->pendingUpdateDownload;
-                    app->pendingUpdateDownload = nullptr;
                     app->destroyBuffer();
                 }
                 PostQuitMessage(0);
@@ -7561,7 +6272,7 @@ void CALLBACK onForegroundChanged(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, D
     }
 }
 
-/// Asks the already-running KuroCat to exit and waits for it. Builds <= 1.3.2 do not know
+/// Asks the already-running OfflineCompanionNative to exit and waits for it. Builds <= 1.3.2 do not know
 /// WM_REQUEST_QUIT, but they shut down cleanly when their overlay window receives WM_CLOSE.
 bool shutDownRunningInstance(HWND owner, DWORD timeoutMs) {
     DWORD pid = 0;
@@ -7580,84 +6291,6 @@ bool shutDownRunningInstance(HWND owner, DWORD timeoutMs) {
         }
     }
     return gone;
-}
-
-/// Native Win32 self-update handler (no .bat scripts or hidden cmd.exe).
-/// Returns true if this process was invoked solely to apply an update and should now exit.
-bool handleNativeSelfUpdateIfRequested() {
-    int argc = 0;
-    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (!argv) return false;
-
-    DWORD oldPid = 0;
-    std::wstring targetPath;
-    std::wstring cleanupPath;
-    for (int i = 1; i < argc; ++i) {
-        if (_wcsicmp(argv[i], L"--apply-update") == 0 && i + 2 < argc) {
-            oldPid = (DWORD)wcstoul(argv[i + 1], nullptr, 10);
-            targetPath = argv[i + 2];
-            i += 2;
-        } else if (_wcsicmp(argv[i], L"--cleanup-update") == 0 && i + 1 < argc) {
-            cleanupPath = argv[i + 1];
-            i += 1;
-        }
-    }
-    LocalFree(argv);
-
-    if (!cleanupPath.empty()) {
-        for (int attempt = 0; attempt < 10; ++attempt) {
-            if (DeleteFileW(cleanupPath.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND) break;
-            Sleep(150);
-        }
-    }
-
-    if (targetPath.empty()) return false;
-
-    if (oldPid != 0 && oldPid != GetCurrentProcessId()) {
-        HANDLE hOld = OpenProcess(SYNCHRONIZE, FALSE, oldPid);
-        if (hOld) {
-            WaitForSingleObject(hOld, 12000);
-            CloseHandle(hOld);
-        }
-    }
-
-    wchar_t myPath[MAX_PATH] = {};
-    GetModuleFileNameW(nullptr, myPath, MAX_PATH);
-    std::wstring myPathStr(myPath);
-
-    std::wstring launchPath = targetPath;
-    bool copied = false;
-    for (int attempt = 0; attempt < 20; ++attempt) {
-        if (CopyFileW(myPathStr.c_str(), targetPath.c_str(), FALSE)) {
-            copied = true;
-            break;
-        }
-        Sleep(250);
-    }
-
-    // Per-user fallback folder if the original directory is read-only or locked
-    if (!copied) {
-        wchar_t localAppData[MAX_PATH] = {};
-        GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
-        if (localAppData[0]) {
-            std::wstring fbDir = std::wstring(localAppData) + L"\\Programs";
-            CreateDirectoryW(fbDir.c_str(), nullptr);
-            fbDir += L"\\KuroCat";
-            CreateDirectoryW(fbDir.c_str(), nullptr);
-            std::wstring fbExe = fbDir + L"\\KuroCat.exe";
-            if (CopyFileW(myPathStr.c_str(), fbExe.c_str(), FALSE)) {
-                launchPath = fbExe;
-                copied = true;
-            }
-        }
-    }
-
-    if (copied) {
-        launchProcessArgs(launchPath, L"--takeover --cleanup-update \"" + myPathStr + L"\"");
-        return true;
-    }
-    // If both copies failed, simply continue running from the downloaded exe itself
-    return false;
 }
 
 // Wide keys (space, enter, shift, backspace, caps lock) get the deeper stabilised sound.
@@ -7721,12 +6354,12 @@ std::wstring layoutKeyBadge(PhysicalKey key, UINT scanCode) {
 static LONG WINAPI kuroCrashFilter(EXCEPTION_POINTERS* ep) {
     wchar_t localAppData[MAX_PATH] = {};
     DWORD envLen = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
-    if (envLen > 0 && envLen < MAX_PATH - 32) {
+    if (envLen > 0 && envLen < MAX_PATH - 48) {
         wchar_t dir[MAX_PATH] = {};
-        std::swprintf(dir, MAX_PATH, L"%ls\\KuroCat", localAppData);
+        std::swprintf(dir, MAX_PATH, L"%ls\\OfflineCompanionNative", localAppData);
         CreateDirectoryW(dir, nullptr);
         wchar_t path[MAX_PATH] = {};
-        std::swprintf(path, MAX_PATH, L"%ls\\KuroCat\\crash.log", localAppData);
+        std::swprintf(path, MAX_PATH, L"%ls\\OfflineCompanionNative\\crash.log", localAppData);
         HANDLE h = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (h != INVALID_HANDLE_VALUE) {
@@ -7779,14 +6412,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     // Enable best available DPI awareness (Per-Monitor V2 on Win10/11, Per-Monitor on Win8.1, System DPI on Win7)
     enableBestDpiAwareness();
 
-    if (handleNativeSelfUpdateIfRequested()) {
-        return 0;
-    }
-
     const int myVersion = versionToNumber(APP_VERSION);
     const bool forceTakeover = commandLineHasFlag(L"--takeover");   // admin relaunch
     const bool noElevate = commandLineHasFlag(L"--no-elevate");
-    const wchar_t* kMutexName = L"Local\\KuroCatDesktopPetSingleInstance";
+    const wchar_t* kMutexName = L"Local\\OfflineCompanionNativeDesktopPetSingleInstance";
 
     // Single-instance guard. Re-launching the SAME version wakes the existing cat (cancels full
     // click-through and pops the menu so users never get stuck). Launching a NEWER version (e.g. a
@@ -7856,7 +6485,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     ULONG_PTR gdipToken = 0;
     Gdiplus::GdiplusStartup(&gdipToken, &gdipInput, nullptr);
 
-    // Refresh auto-start exe path if user enabled auto-start and moved KuroCat.exe
+    // Refresh auto-start exe path if user enabled auto-start and moved OfflineCompanionNative.exe
     if (isAutoStartEnabled()) {
         setAutoStartEnabled(true);
     }
@@ -7933,7 +6562,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     app.menuOwnerHwnd = CreateWindowExW(
         WS_EX_TOOLWINDOW | WS_EX_LAYERED,
         trayWc.lpszClassName,
-        L"KuroCatTray",
+        L"OfflineCompanionNativeTray",
         WS_POPUP,
         0, 0, 1, 1,
         nullptr, nullptr, hInst, nullptr
@@ -7942,7 +6571,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         SetLayeredWindowAttributes(app.menuOwnerHwnd, 0, 0, LWA_ALPHA);
         SetPropW(app.menuOwnerHwnd, VERSION_PROP, (HANDLE)(INT_PTR)myVersion);
         // When elevated, UIPI would drop messages from the (non-elevated) taskbar and from a
-        // re-launched KuroCat. Explicitly allow the few messages we rely on.
+        // re-launched OfflineCompanionNative. Explicitly allow the few messages we rely on.
         const UINT allowed[] = { WM_TRAYICON, WM_WAKE_EXISTING, WM_REQUEST_QUIT };
         for (UINT m : allowed) ChangeWindowMessageFilterEx(app.menuOwnerHwnd, m, MSGFLT_ALLOW, nullptr);
         if (g_msgTaskbarCreated) ChangeWindowMessageFilterEx(app.menuOwnerHwnd, g_msgTaskbarCreated, MSGFLT_ALLOW, nullptr);
@@ -7984,7 +6613,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     // Global shortcut Ctrl+Alt+Shift+P to toggle full click-through anytime!
     if (app.menuOwnerHwnd) {
         RegisterHotKey(app.menuOwnerHwnd, HOTKEY_CLICKTHROUGH_ID, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 'P');
-        startAsyncUpdateCheck(app.menuOwnerHwnd, false, 2500);
     }
 
     app.lastTickTime = nowSeconds();
@@ -7992,14 +6620,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     ShowWindow(app.hwnd, app.settings.obsCaptureMode == 2 ? SW_SHOW : SW_SHOWNOACTIVATE);
     app.nextFrameTime = nowSeconds() + FRAME_INTERVAL;
     SetTimer(app.hwnd, TIMER_RENDER, 16, nullptr);
-    {
-        std::string curVerUtf8;
-        for (wchar_t ch : std::wstring(APP_VERSION)) curVerUtf8.push_back((char)ch);
-        if (app.settings.lastSeenChangelogVersion != curVerUtf8) {
-            app.changelogPending = true;
-            SetTimer(app.hwnd, TIMER_CHANGELOG, 1200, nullptr);
-        }
-    }
 
     app.audioPollingEnabled.store(app.settings.autoHeadphonesOnMusic, std::memory_order_relaxed);
     app.audioThread = std::thread([&app]() {
@@ -8065,12 +6685,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
                     continue;
                 }
                 if (IsDialogMessageW(app.gamepadPrompt,&msg)) continue;
-            }
-            if (app.updateWnd && IsWindow(app.updateWnd) && msg.hwnd &&
-                (msg.hwnd == app.updateWnd || IsChild(app.updateWnd, msg.hwnd)) &&
-                IsDialogMessageW(app.updateWnd, &msg)) {
-                if (nowSeconds() > drainUntil) break;
-                continue;
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

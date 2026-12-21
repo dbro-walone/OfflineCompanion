@@ -1,4 +1,12 @@
-# 离线桌面陪伴助手（Rust 版）
+# OfflineCompanion
+
+## Windows 原生桌宠开发基线
+
+[原生桌宠源码与使用说明](native/README.md) · [Windows x64 构建](https://github.com/dbro-walone/OfflineCompanion/actions/workflows/native-desktop.yml?query=branch%3Arust-rewrite)
+
+运行 OfflineCompanionNative.exe 即可使用基于 KuroCat 原生版的桌宠。原生版与下面的 Rust 版分别构建，目前不共享配置和业务数据。
+
+## 离线桌面陪伴助手（Rust 版）
 
 这是 `rust-rewrite` 分支的 Windows 原生 Rust 实现。界面使用 Slint 编译为本地桌面 UI，不包含 WebView、浏览器运行时、账号、遥测或网络请求；本地业务使用 Rust，数据继续保存在 SQLite 与 JSON 中。
 

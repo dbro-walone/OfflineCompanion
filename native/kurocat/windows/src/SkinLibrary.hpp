@@ -30,10 +30,10 @@ struct SkinLibrary {
 
     static std::wstring baseDir() {
         wchar_t path[MAX_PATH] = {0};
-        if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, path)) && path[0]) return std::wstring(path) + L"\\KuroCat";
+        if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, path)) && path[0]) return std::wstring(path) + L"\\OfflineCompanionNative";
         wchar_t env[MAX_PATH] = {0};
         DWORD n = GetEnvironmentVariableW(L"APPDATA", env, MAX_PATH);
-        return (n > 0 && n < MAX_PATH ? std::wstring(env) : std::wstring(L".")) + L"\\KuroCat";
+        return (n > 0 && n < MAX_PATH ? std::wstring(env) : std::wstring(L".")) + L"\\OfflineCompanionNative";
     }
     static std::wstring& customDir() {
         static std::wstring d;
@@ -361,11 +361,11 @@ struct KeyboardSkinLibrary {
         if (!readFile(path, bytes, error)) return false;
         KeyboardSkinSpec spec;
         if (!KeyboardSkinSpec::parse(bytes, spec, error)) return false;
-        if (!ensureDir()) { error = kuro_i18n::tr("无法创建键盘皮肤文件夹 %APPDATA%\\KuroCat\\keyboards", "Couldn't create the keyboard skins folder %APPDATA%\\KuroCat\\keyboards", "Не удалось создать папку скинов клавиатуры %APPDATA%\\KuroCat\\keyboards"); return false; }
+        if (!ensureDir()) { error = kuro_i18n::tr("无法创建键盘皮肤文件夹 %APPDATA%\\OfflineCompanionNative\\keyboards", "Couldn't create the keyboard skins folder %APPDATA%\\OfflineCompanionNative\\keyboards", "Не удалось создать папку скинов клавиатуры %APPDATA%\\OfflineCompanionNative\\keyboards"); return false; }
         std::wstring target = directory() + L"\\" + utf8ToWide(spec.id) + L".kurokb";
         std::wstring tmp = target + L".tmp";
         HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (h == INVALID_HANDLE_VALUE) { error = kuro_i18n::tr("无法写入键盘皮肤文件夹 %APPDATA%\\KuroCat\\keyboards", "Couldn't write to the keyboard skins folder %APPDATA%\\KuroCat\\keyboards", "Нет записи в папку скинов клавиатуры %APPDATA%\\KuroCat\\keyboards"); return false; }
+        if (h == INVALID_HANDLE_VALUE) { error = kuro_i18n::tr("无法写入键盘皮肤文件夹 %APPDATA%\\OfflineCompanionNative\\keyboards", "Couldn't write to the keyboard skins folder %APPDATA%\\OfflineCompanionNative\\keyboards", "Нет записи в папку скинов клавиатуры %APPDATA%\\OfflineCompanionNative\\keyboards"); return false; }
         DWORD written = 0;
         BOOL ok = WriteFile(h, bytes.data(), (DWORD)bytes.size(), &written, nullptr) && written == bytes.size();
         ok = CloseHandle(h) && ok;

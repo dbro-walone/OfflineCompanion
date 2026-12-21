@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity version="1.9.2.0" processorArchitecture="*" name="com.chanke.kurocat" type="win32"/>
-  <description>KuroCat Desktop Keyboard Pet</description>
+  <assemblyIdentity version="1.9.2.0" processorArchitecture="*" name="org.offlinecompanion.native" type="win32"/>
+  <description>OfflineCompanionNative Desktop Keyboard Pet</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>

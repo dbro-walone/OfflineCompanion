@@ -68,11 +68,11 @@ public:
         wchar_t path[MAX_PATH] = {0};
         std::wstring base;
         if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, path)) && path[0]) {
-            base = std::wstring(path) + L"\\KuroCat\\plugins";
+            base = std::wstring(path) + L"\\OfflineCompanionNative\\plugins";
         } else {
             wchar_t env[MAX_PATH] = {0};
             DWORD n = GetEnvironmentVariableW(L"APPDATA", env, MAX_PATH);
-            base = (n > 0 && n < MAX_PATH ? std::wstring(env) : std::wstring(L".")) + L"\\KuroCat\\plugins";
+            base = (n > 0 && n < MAX_PATH ? std::wstring(env) : std::wstring(L".")) + L"\\OfflineCompanionNative\\plugins";
         }
         return toUtf8(base);
 #else

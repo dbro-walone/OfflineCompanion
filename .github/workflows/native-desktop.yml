@@ -1,0 +1,56 @@
+name: Native companion (Windows)
+on:
+  push:
+    branches: [rust-rewrite]
+    paths:
+      - 'native/**'
+      - '.github/workflows/native-desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check rig, skins, local plugins, keyboard and interaction logic
+        run: bash native/check-native.sh
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build natively and check the runtime
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          call native\kurocat\windows\build.bat
+          if errorlevel 1 exit /b 1
+          pwsh -NoProfile -File native\smoke-windows.ps1
+          if errorlevel 1 exit /b 1
+      - name: Package executable, notices and checksum
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item native/kurocat/windows/OfflineCompanionNative.exe dist/
+          Copy-Item native/kurocat/LICENSE dist/LICENSE-KuroCat.txt
+          Copy-Item native/README.md dist/README.md
+          $hash = (Get-FileHash dist/OfflineCompanionNative.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  OfflineCompanionNative.exe" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+          Get-Content dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OfflineCompanionNative-win-x64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
