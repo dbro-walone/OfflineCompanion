@@ -171,21 +171,27 @@ pub fn window_has_focus(window: &slint::Window) -> bool {
 }
 
 #[cfg(windows)]
-pub fn idle_millis() -> u64 {
-    use windows::Win32::{
-        System::SystemInformation::GetTickCount64,
-        UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
+pub fn last_input_tick() -> Option<u32> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        ..Default::default()
     };
-    unsafe {
-        let mut info = LASTINPUTINFO {
-            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
-            ..Default::default()
-        };
-        if GetLastInputInfo(&mut info).as_bool() {
-            return GetTickCount64().saturating_sub(info.dwTime as u64);
-        }
-    }
-    0
+    unsafe { GetLastInputInfo(&mut info).as_bool().then_some(info.dwTime) }
+}
+
+#[cfg(not(windows))]
+pub fn last_input_tick() -> Option<u32> {
+    None
+}
+
+#[cfg(windows)]
+pub fn idle_millis() -> u64 {
+    use windows::Win32::System::SystemInformation::GetTickCount64;
+    // LASTINPUTINFO is a wrapping 32-bit counter.
+    let tick = last_input_tick();
+    let now = unsafe { GetTickCount64() } as u32;
+    tick.map_or(0, |then| now.wrapping_sub(then) as u64)
 }
 
 #[cfg(windows)]

@@ -14,8 +14,10 @@ use offline_companion::{
         self,
         event::PetEvent,
         locomotion::{self, LocomotionController, ReleasePath},
+        state::PetState,
     },
     model::{AppSettings, PomodoroPhase, PomodoroState},
+    motion::{Motion, Pose, Sample},
     package_runtime, packages, platform,
     storage::{self, AppPaths, Store},
 };
@@ -78,6 +80,12 @@ fn run() -> Result<()> {
     let reminder = ReminderWindow::new()?;
     let timer_window = TimerWindow::new()?;
     let settings_window = SettingsWindow::new()?;
+    settings_window.on_show_notices(|| {
+        rfd::MessageDialog::new()
+            .set_title("KuroCat · MIT")
+            .set_description(offline_companion::motion::NOTICE)
+            .show();
+    });
     let package_window = PackageWindow::new()?;
     let notification = NotificationWindow::new()?;
 
@@ -170,7 +178,8 @@ fn run() -> Result<()> {
                 return;
             }
             if let Some(pet) = weak_pet.upgrade() {
-                let region = behavior::event::hit_region(y, pet.window().size().height as f32);
+                let height = pet.window().size().height as f32 / pet.window().scale_factor();
+                let region = behavior::event::hit_region(y, height);
                 if let Ok(Some(update)) = runtime.borrow_mut().dispatch(
                     PetEvent::PetClicked {
                         region,
@@ -187,6 +196,9 @@ fn run() -> Result<()> {
         let runtime = runtime.clone();
         let weak_pet = pet.as_weak();
         pet.on_hover_changed(move |hover| {
+            if platform::cursor_position().is_some() {
+                return;
+            }
             if let Some(pet) = weak_pet.upgrade() {
                 dispatch_runtime(
                     &runtime,
@@ -213,6 +225,10 @@ fn run() -> Result<()> {
             else {
                 return;
             };
+            if pet.get_held() || pet.get_menu_visible() {
+                *approach_steps.borrow_mut() = 0;
+                return;
+            }
             let p = pet.window().position();
             let s = pet.window().size();
             let dx = if x < p.x {
@@ -279,6 +295,10 @@ fn run() -> Result<()> {
     {
         let weak_pet = pet.as_weak();
         let runtime = runtime.clone();
+        let settings = settings.clone();
+        let pomodoro = pomodoro.clone();
+        let mut dynamics = Motion::default();
+        let mut last = Instant::now();
         animation_timer.start(TimerMode::Repeated, Duration::from_millis(25), move || {
             let Some(pet) = weak_pet.upgrade() else {
                 return;
@@ -286,6 +306,25 @@ fn run() -> Result<()> {
             if let Ok(Some(update)) = runtime.borrow_mut().tick(monotonic_ms()) {
                 apply_runtime_update(&pet, &update);
             }
+            let now = Instant::now();
+            let elapsed = (now - last).as_secs_f32();
+            last = now;
+            let state = runtime.borrow().behavior.state;
+            let timer = pomodoro.borrow();
+            let focus = timer.running && !timer.paused && timer.phase == PomodoroPhase::Focus;
+            let settings = settings.borrow();
+            if settings.reduce_motion
+                || settings.pet_interaction_level == "quiet"
+                || pet.get_menu_visible()
+                || state == PetState::Sleeping
+                || focus
+            {
+                dynamics = Motion::default();
+                apply_pose(&pet, Pose::default());
+                return;
+            }
+            let sample = sample_motion(&pet, settings.allow_mouse_follow);
+            apply_pose(&pet, dynamics.advance(elapsed, sample));
         });
     }
 
@@ -1177,7 +1216,8 @@ fn wire_pet_drag(
     runtime: Rc<RefCell<AppRuntime>>,
 ) {
     let drag_origin = Rc::new(RefCell::new(None::<(i32, i32, Instant)>));
-    let drag_sample = Rc::new(RefCell::new(None::<(Instant, f32, f32)>));
+    let drag_sample = Rc::new(RefCell::new(None::<(Instant, i32, i32)>));
+    let grab = Rc::new(RefCell::new((0.0_f32, 0.0_f32)));
     let release_motion = Rc::new(RefCell::new(None::<ReleaseMotion>));
     let release_timer = Rc::new(Timer::default());
     {
@@ -1209,8 +1249,9 @@ fn wire_pet_drag(
     {
         let weak = pet.as_weak();
         let drag_origin = drag_origin.clone();
-        let runtime = runtime.clone();
         let drag_sample = drag_sample.clone();
+        let grab = grab.clone();
+        let suppress = suppress_next_click.clone();
         let release_motion = release_motion.clone();
         let release_timer = release_timer.clone();
         pet.on_drag_start(move |x, y| {
@@ -1219,19 +1260,11 @@ fn wire_pet_drag(
             let position = pet.window().position();
             release_motion.borrow_mut().take();
             release_timer.stop();
+            *suppress.borrow_mut() = false;
+            pet.set_held(false);
+            *grab.borrow_mut() = (x, y);
             *drag_origin.borrow_mut() = Some((position.x, position.y, Instant::now()));
-            *drag_sample.borrow_mut() = Some((Instant::now(), x, y));
-            dispatch_runtime(
-                &runtime,
-                &pet,
-                PetEvent::DragStarted {
-                    pointer_x: x,
-                    pointer_y: y,
-                },
-            );
-            if !platform::begin_window_drag(pet.window()) {
-                drag_origin.borrow_mut().take();
-            }
+            *drag_sample.borrow_mut() = Some((Instant::now(), position.x, position.y));
         });
     }
     {
@@ -1240,20 +1273,48 @@ fn wire_pet_drag(
         let drag_sample = drag_sample.clone();
         pet.on_drag_move(move |x, y| {
             let Some(pet) = weak.upgrade() else { return };
-            let mut sample = drag_sample.borrow_mut();
-            let Some((at, px, py)) = *sample else { return };
+            let Some((at, px, py)) = *drag_sample.borrow() else {
+                return;
+            };
+            let (gx, gy) = *grab.borrow();
+            let scale = pet.window().scale_factor();
+            let pos = pet.window().position();
+            let local = (pos.x + (x * scale) as i32, pos.y + (y * scale) as i32);
+            let (cx, cy) = platform::cursor_position().unwrap_or(local);
+            let nx = cx - (gx * scale).round() as i32;
+            let ny = cy - (gy * scale).round() as i32;
+            let dx = (nx - px) as f32;
+            let dy = (ny - py) as f32;
+            if !pet.get_held() {
+                if dx.hypot(dy) < 4.0 * scale {
+                    return;
+                }
+                pet.set_held(true);
+                dispatch_runtime(
+                    &runtime,
+                    &pet,
+                    PetEvent::DragStarted {
+                        pointer_x: gx,
+                        pointer_y: gy,
+                    },
+                );
+            }
+            if nx == px && ny == py {
+                return;
+            }
+            *drag_sample.borrow_mut() = Some((Instant::now(), nx, ny));
+            pet.window().set_position(PhysicalPosition::new(nx, ny));
             let seconds = at.elapsed().as_secs_f32().max(0.001);
             dispatch_runtime(
                 &runtime,
                 &pet,
                 PetEvent::DragMoved {
-                    dx: x - px,
-                    dy: y - py,
-                    velocity_x: (x - px) / seconds,
-                    velocity_y: (y - py) / seconds,
+                    dx,
+                    dy,
+                    velocity_x: dx / seconds,
+                    velocity_y: dy / seconds,
                 },
             );
-            *sample = Some((Instant::now(), x, y));
         });
     }
     {
@@ -1269,6 +1330,11 @@ fn wire_pet_drag(
             let Some(pet) = weak.upgrade() else { return };
             let position = pet.window().position();
             drag_sample.borrow_mut().take();
+            if !pet.get_held() {
+                return;
+            }
+            pet.set_held(false);
+            *suppress_next_click.borrow_mut() = true;
             let seconds = started.elapsed().as_secs_f32().max(0.05);
             let velocity_x = (position.x - origin_x) as f32 / seconds;
             let velocity_y = (position.y - origin_y) as f32 / seconds;
@@ -1319,7 +1385,6 @@ fn wire_pet_drag(
             if position.x == origin_x && position.y == origin_y {
                 return;
             }
-            *suppress_next_click.borrow_mut() = true;
             let mut value = settings.borrow_mut();
             value.pet_left = Some(position.x);
             value.pet_top = Some(position.y);
@@ -1541,19 +1606,71 @@ fn monotonic_ms() -> u64 {
     START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
+fn sample_motion(pet: &PetWindow, follow: bool) -> Sample {
+    let dragging = pet.get_held();
+    if !follow && !dragging {
+        return Sample::default();
+    }
+    let window = pet.window();
+    let position = window.position();
+    let size = window.size();
+    let w = size.width as f32;
+    let h = size.height as f32;
+    let anchor = (position.x as f32 + w * 0.5, position.y as f32 + h * 0.313);
+    let cursor = platform::cursor_position();
+    let stroke = cursor.is_some_and(|(x, y)| {
+        let dx = x as f32 - anchor.0;
+        let dy = y as f32 - anchor.1 + h * 0.07;
+        dx.abs() < w * 0.21 && dy.abs() < h * 0.14
+    });
+    Sample {
+        cursor,
+        anchor,
+        dpi: window.scale_factor(),
+        dragging,
+        stroke: stroke && pet.get_hover_active(),
+        input_tick: follow.then(platform::last_input_tick).flatten(),
+    }
+}
+
+fn apply_pose(pet: &PetWindow, pose: Pose) {
+    let flip = if pet.get_mirror_x() { -1.0 } else { 1.0 };
+    pet.set_yaw(pose.yaw * flip);
+    pet.set_pitch(pose.pitch);
+    pet.set_tilt(pose.tilt * flip);
+    pet.set_gaze_x(pose.gaze_x * flip);
+    pet.set_gaze_y(pose.gaze_y);
+    pet.set_dilation(pose.dilation);
+    pet.set_closure(pose.closure);
+    pet.set_stretch(pose.stretch);
+    pet.set_swing(pose.swing);
+    pet.set_breath(pose.breath);
+    pet.set_lift(pose.lift);
+}
+
 fn apply_runtime_update(pet: &PetWindow, update: &RuntimeUpdate) {
-    if let Ok(image) = slint::Image::load_from_path(&update.render.atlas) {
+    let render = &update.render;
+    let Ok(image) = slint::Image::load_from_path(&render.atlas) else {
+        return;
+    };
+    if pet.get_atlas_image() != image {
+        // Only apply hand-authored anchors to the exact bundled artwork.
+        let original = include_bytes!("../packages/characters/shadow-crow-ninja/atlases/base.png");
+        let matched = image.size() == slint::PhysicalSize::new(1536, 1024)
+            && std::fs::read(&render.atlas).is_ok_and(|data| data.as_slice() == &original[..]);
+        pet.set_calibrated(matched);
         pet.set_atlas_image(image);
     }
-    pet.set_frame_width(update.render.frame_width as i32);
-    pet.set_frame_height(update.render.frame_height as i32);
-    pet.set_atlas_columns(update.render.columns as i32);
-    pet.set_mirror_x(update.render.mirror_x);
-    pet.set_frame_index(update.render.frame_index as i32);
-    let _ = &update.action_id;
-    if update.completed {
-        pet.set_frame_index(update.render.frame_index as i32);
-    }
+    let index = render.frame_index;
+    let crops = [127, 447, 776, 1118, 119, 444, 775, 1117];
+    pet.set_crop_left(crops.get(index as usize).copied().unwrap_or_default());
+    let portrait = matches!(update.action_id.as_str(), "idle" | "look");
+    pet.set_portrait(portrait && index < 4);
+    pet.set_frame_width(render.frame_width as i32);
+    pet.set_frame_height(render.frame_height as i32);
+    pet.set_atlas_columns(render.columns as i32);
+    pet.set_mirror_x(render.mirror_x);
+    pet.set_frame_index(index as i32);
 }
 
 fn dispatch_runtime(runtime: &Rc<RefCell<AppRuntime>>, pet: &PetWindow, event: PetEvent) {

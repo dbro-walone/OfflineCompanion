@@ -99,6 +99,33 @@ component Card inherits Rectangle {
     border-radius: 12px;
 }
 
+// The eye apertures stay fixed to the face. The texture has a margin so
+// the iris can move under the lid without exposing a transparent edge.
+component Eye inherits Rectangle {
+    in property <image> atlas;
+    in property <int> center-x;
+    in property <int> center-y;
+    in property <float> gaze-x;
+    in property <float> gaze-y;
+    in property <float> dilation;
+    in property <length> unit;
+    clip: true;
+    width: 21 * unit;
+    height: 14 * unit;
+    Image {
+        source: root.atlas;
+        source-clip-x: root.center-x - 16;
+        source-clip-y: root.center-y - 12;
+        source-clip-width: 32;
+        source-clip-height: 24;
+        width: 32 * root.unit * (1 + root.dilation);
+        height: 24 * root.unit * (1 + root.dilation);
+        x: (parent.width - self.width) / 2 + root.gaze-x * root.unit * 2.8;
+        y: (parent.height - self.height) / 2 + root.gaze-y * root.unit * 1.7;
+        image-fit: fill;
+    }
+}
+
 export component PetWindow inherits Window {
     callback open-todos();
     callback open-reminder();
@@ -131,20 +158,88 @@ export component PetWindow inherits Window {
     background: transparent;
     title: "鸦影";
 
-    pet-image := Image {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height;
-        source: root.atlas-image;
-        source-clip-x: Math.mod(root.frame-index, root.atlas-columns) * root.frame-width;
-        source-clip-y: Math.floor(root.frame-index / root.atlas-columns) * root.frame-height;
-        source-clip-width: root.frame-width;
-        source-clip-height: root.frame-height;
-        image-fit: contain;
-        transform-origin: { x: self.width / 2, y: self.height / 2 };
-        transform-scale-x: root.mirror-x ? -1 : 1;
-        accessible-label: "桌面伙伴鸦影";
+    // All channels are neutral at zero. Hit testing and the menu remain
+    // outside the animated group so motion never moves a pointer target.
+    in property <bool> calibrated: false;
+    in property <bool> portrait: false;
+    in property <int> crop-left: 0;
+    in property <float> yaw: 0;
+    in property <float> pitch: 0;
+    in property <float> tilt: 0;
+    in property <float> gaze-x: 0;
+    in property <float> gaze-y: 0;
+    in property <float> dilation: 0;
+    in property <float> closure: 0;
+    in property <float> stretch: 0;
+    in property <float> swing: 0;
+    in property <float> breath: 0;
+    in property <float> lift: 0;
+    in-out property <bool> held: false;
+    property <length> unit: root.height / 512;
+    property <float> flip: root.mirror-x ? -1 : 1;
+    property <bool> split: root.calibrated && root.portrait;
+
+    Rectangle {
+        width: parent.width; height: parent.height;
+        x: 0px; y: 0px;
+        transform-origin: { x: self.width / 2, y: self.height * (0.93 - root.lift * 0.58) };
+        transform-scale-x: root.flip * (1 - root.stretch * 0.25);
+        transform-scale-y: 1 + root.stretch * 0.55 - root.breath * 0.002;
+        transform-rotation: (root.swing * 10 + (root.split ? 0 : root.tilt * 14)) * 1deg;
+        if !root.calibrated: Image {
+            x: 0px; y: 0px; width: parent.width; height: parent.height;
+            source: root.atlas-image;
+            source-clip-x: Math.mod(root.frame-index, root.atlas-columns) * root.frame-width;
+            source-clip-y: Math.floor(root.frame-index / root.atlas-columns) * root.frame-height;
+            source-clip-width: root.frame-width;
+            source-clip-height: root.frame-height;
+            image-fit: contain;
+        }
+        // This particular sheet has uneven column spacing and a 488px row stride.
+        // The collar overlaps the head so independent motion cannot open a gap.
+        if root.calibrated: Image {
+            x: parent.width / 2 - 132 * root.unit;
+            y: root.split ? 196 * root.unit : 0px;
+            width: 304 * root.unit;
+            height: root.split ? 316 * root.unit : 512 * root.unit;
+            source: root.atlas-image;
+            source-clip-x: root.split ? 127 : root.crop-left;
+            source-clip-y: root.split ? 196 : (root.frame-index >= 4 ? 488 : 0);
+            source-clip-width: 304;
+            source-clip-height: root.split ? 316 : 512;
+            image-fit: fill;
+        }
+        if root.split: Rectangle {
+            width: 304 * root.unit;
+            height: 207 * root.unit;
+            x: parent.width / 2 - 132 * root.unit + root.yaw * 6 * root.unit;
+            y: (root.pitch * 4 + root.closure * 2) * root.unit;
+            transform-origin: { x: 132 * root.unit, y: 194 * root.unit };
+            transform-rotation: root.tilt * 28deg;
+            Image {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                source: root.atlas-image;
+                source-clip-x: root.closure > 0.48 ? 447 : 127;
+                source-clip-y: 0;
+                source-clip-width: 304;
+                source-clip-height: 207;
+                image-fit: fill;
+            }
+            if root.closure <= 0.48: Eye {
+                atlas: root.atlas-image;
+                center-x: 237; center-y: 161;
+                unit: root.unit;
+                x: 99.5 * root.unit; y: 154 * root.unit;
+                gaze-x: root.gaze-x; gaze-y: root.gaze-y; dilation: root.dilation;
+            }
+            if root.closure <= 0.48: Eye {
+                atlas: root.atlas-image;
+                center-x: 281; center-y: 160;
+                unit: root.unit;
+                x: 143.5 * root.unit; y: 153 * root.unit;
+                gaze-x: root.gaze-x; gaze-y: root.gaze-y; dilation: root.dilation;
+            }
+        }
     }
     interaction := TouchArea {
         width: parent.width;
@@ -159,19 +254,12 @@ export component PetWindow inherits Window {
                 root.menu-visible = false;
                 root.drag-start(self.mouse-x, self.mouse-y);
             }
-            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+            if ((event.button == PointerEventButton.left && event.kind == PointerEventKind.up) || event.kind == PointerEventKind.cancel) {
                 root.drag-end();
             }
         }
         moved => { root.drag-move(self.mouse-x, self.mouse-y); }
         clicked => { root.pet-clicked(self.mouse-y); }
-    }
-    if interaction.has-hover && !root.reduce-motion: Rectangle {
-        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 68px; height: 68px;
-        border-radius: 34px;
-        background: #8582e82f;
-        Text { text: "🛡"; font-size: 42px; horizontal-alignment: center; vertical-alignment: center; }
-        animate opacity { duration: 180ms; }
     }
     if root.menu-visible: Rectangle {
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 194px; height: 246px;
@@ -362,6 +450,7 @@ export component SettingsWindow inherits Window {
     in-out property <int> pointer-near-distance: 120;
     in-out property <bool> allow-pet-approach: false;
     in-out property <bool> allow-mouse-follow: false;
+    callback show-notices();
     in-out property <int> interaction-level-index: 1;
     in-out property <bool> reminder-follow-pet: true;
     width: 480px; height: 760px; no-frame: true; background: transparent; title: "设置";
@@ -374,7 +463,7 @@ export component SettingsWindow inherits Window {
                 spacing: 12px;
                 Text { height: 22px; text: "自定义鸦影的外观与行为"; color: Theme.text-secondary; }
                 Card {
-                    height: 475px;
+                    height: 510px;
                     VerticalLayout {
                         padding: 16px; spacing: 8px;
                         Text { text: "桌宠"; color: Theme.text-primary; font-size: 18px; font-weight: 600; }
@@ -385,7 +474,8 @@ export component SettingsWindow inherits Window {
                         CheckBox { text: "减少动态效果"; checked <=> root.reduce-motion-value; }
                         CheckBox { text: "允许主动互动邀请"; checked <=> root.proactive-invitation; }
                         CheckBox { text: "允许有限距离靠近"; checked <=> root.allow-pet-approach; }
-                        CheckBox { text: "允许鼠标靠近时观察（不会持续追逐）"; checked <=> root.allow-mouse-follow; }
+                        CheckBox { text: "视线跟随、抚摸与输入节奏反馈（本机）"; checked <=> root.allow-mouse-follow; }
+                        Button { text: "开源许可 · KuroCat"; clicked => { root.show-notices(); } }
                         Text { text: "互动强度"; color: Theme.text-secondary; }
                         ComboBox { model: ["安静", "平衡", "活跃"]; current-index <=> root.interaction-level-index; }
                         Text { text: "互动冷却：" + root.interaction-cooldown + " 秒"; color: Theme.text-secondary; }
