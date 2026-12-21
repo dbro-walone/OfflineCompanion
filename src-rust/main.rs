@@ -215,6 +215,7 @@ fn run() -> Result<()> {
 
     let pointer_near_timer = Timer::default();
     {
+        let pomodoro = pomodoro.clone();
         let runtime = runtime.clone();
         let weak_pet = pet.as_weak();
         let settings = settings.clone();
@@ -225,7 +226,10 @@ fn run() -> Result<()> {
             else {
                 return;
             };
-            if pet.get_held() || pet.get_menu_visible() {
+            let state = runtime.borrow().behavior.state;
+            let moving = matches!(state, PetState::Falling | PetState::Landing);
+            let blocked = moving || focusing(&pomodoro.borrow());
+            if pet.get_held() || pet.get_menu_visible() || blocked {
                 *approach_steps.borrow_mut() = 0;
                 return;
             }
@@ -298,6 +302,7 @@ fn run() -> Result<()> {
         let settings = settings.clone();
         let pomodoro = pomodoro.clone();
         let mut dynamics = Motion::default();
+        let mut was_following = false;
         let mut last = Instant::now();
         animation_timer.start(TimerMode::Repeated, Duration::from_millis(25), move || {
             let Some(pet) = weak_pet.upgrade() else {
@@ -310,8 +315,7 @@ fn run() -> Result<()> {
             let elapsed = (now - last).as_secs_f32();
             last = now;
             let state = runtime.borrow().behavior.state;
-            let timer = pomodoro.borrow();
-            let focus = timer.running && !timer.paused && timer.phase == PomodoroPhase::Focus;
+            let focus = focusing(&pomodoro.borrow());
             let settings = settings.borrow();
             if settings.reduce_motion
                 || settings.pet_interaction_level == "quiet"
@@ -323,7 +327,11 @@ fn run() -> Result<()> {
                 apply_pose(&pet, Pose::default());
                 return;
             }
-            let sample = sample_motion(&pet, settings.allow_mouse_follow);
+            if was_following != settings.allow_mouse_follow {
+                dynamics = Motion::default();
+                was_following = settings.allow_mouse_follow;
+            }
+            let sample = sample_motion(&pet, was_following);
             apply_pose(&pet, dynamics.advance(elapsed, sample));
         });
     }
@@ -1606,6 +1614,10 @@ fn monotonic_ms() -> u64 {
     START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
+fn focusing(timer: &PomodoroState) -> bool {
+    timer.running && !timer.paused && timer.phase == PomodoroPhase::Focus
+}
+
 fn sample_motion(pet: &PetWindow, follow: bool) -> Sample {
     let dragging = pet.get_held();
     if !follow && !dragging {
@@ -1656,7 +1668,8 @@ fn apply_runtime_update(pet: &PetWindow, update: &RuntimeUpdate) {
     if pet.get_atlas_image() != image {
         // Only apply hand-authored anchors to the exact bundled artwork.
         let original = include_bytes!("../packages/characters/shadow-crow-ninja/atlases/base.png");
-        let matched = image.size() == slint::PhysicalSize::new(1536, 1024)
+        let size = image.size();
+        let matched = (size.width, size.height) == (1536, 1024)
             && std::fs::read(&render.atlas).is_ok_and(|data| data.as_slice() == &original[..]);
         pet.set_calibrated(matched);
         pet.set_atlas_image(image);

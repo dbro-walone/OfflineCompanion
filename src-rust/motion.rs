@@ -354,4 +354,42 @@ mod tests {
             close(motion.speed, 0.0);
         }
     }
+
+    #[test]
+    fn cursor_teleport_does_not_trigger_alert_and_maximum_speed_is_bounded() {
+        let mut motion = Motion::default();
+        motion.advance(0.025, pointer(-1600, 30));
+        motion.advance(0.025, pointer(1600, 30));
+        close(motion.speed, 0.0);
+        motion.advance(0.025, pointer(1800, 30));
+        close(motion.speed, 4500.0);
+        assert!(motion.hunt.target > 0.0);
+    }
+
+    #[test]
+    fn blink_is_suppressed_when_locked_on_and_returns_at_rest() {
+        let mut motion = Motion::default();
+        let mut idle = Motion::default();
+        let mut blinked = false;
+        for frame in 0..140 {
+            let locked = motion.advance(0.025, pointer((frame % 2) * 90, 0));
+            close(locked.closure, 0.0);
+            blinked |= idle.advance(0.025, Sample::default()).closure > 0.48;
+        }
+        assert!(blinked);
+    }
+
+    #[test]
+    fn repeated_input_ticks_do_not_fabricate_beats() {
+        let mut motion = Motion::default();
+        let mut sample = pointer(0, 0);
+        sample.input_tick = Some(u32::MAX);
+        motion.advance(0.025, sample);
+        motion.advance(0.025, sample);
+        close(motion.nod.value, 0.0);
+        sample.input_tick = Some(0);
+        motion.advance(0.025, sample);
+        assert!(motion.nod.value > 0.0);
+        close(motion.hunt.target, 0.0);
+    }
 }

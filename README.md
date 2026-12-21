@@ -79,3 +79,7 @@ Rust 版沿用原程序位置：
 
 - `main`：原 .NET 8 / WPF 版本；
 - `rust-rewrite`：Rust 原生版本。
+
+## 原生互动
+
+Windows 用户可在设置中勾选「视线跟随、抚摸与输入节奏反馈（本机）」，关闭「减少动态效果」，选择平衡或活跃。鸦影支持分层转头、眼神跟随、抚摸闭眼、快速晃鼠标后的警觉与眩晕，以及拖动摆动和回弹。保留原有的离线角色包机制。详见[移植说明与测试基线](docs/native-motion.md)和 [KuroCat MIT 许可](third_party/kurocat/LICENSE)。
