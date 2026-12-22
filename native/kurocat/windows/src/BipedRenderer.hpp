@@ -6,6 +6,10 @@ namespace biped {
 inline Pose poseFor(const CatPhysics& ph, const SkinSpec& skin) {
     Input q;
     q.ninja=skin.renderStyle==SkinRenderStyle::Ninja;
+    const bool canDrink=skin.hasPartTexture("sip") && skin.hasPartTexture("cup");
+    q.grounded=!q.ninja && (skin.hasPartTexture("wavePalm") || canDrink);
+    if(canDrink)
+        q.drink=ph.characterCues.drink;
     q.time=ph.time;
     q.shift=ph.bodyShiftX.value;
     q.lean=ph.bodyTilt.value;
@@ -112,12 +116,24 @@ class Painter {
         }
         g.Restore(st);
     }
-    void arm(const Limb& a,int s) {
-        link(a.shoulder,a.elbow,ninja?17:21,cloth,"upperArm",s<0);
-        link(a.elbow,a.hand,ninja?15:18,ninja?shadow:cloth,"forearm",s<0);
+    void sleeve(const Limb& a,int s) {
+        const bool slim=ninja || skin.hasPartTexture("wavePalm");
+        link(a.shoulder,a.elbow,slim?17:21,cloth,"upperArm",s<0);
+        link(a.elbow,a.hand,slim?15:18,ninja?shadow:cloth,"forearm",s<0);
+    }
+    void hand(const Limb& a,int s) {
         const auto st=g.Save();
         g.TranslateTransform(a.hand.x,a.hand.y);
         g.ScaleTransform(float(s),1);
+        const bool wave=!ninja && s<0 && ph.greeting.value>.3f && ph.contactLeft.value<.2f;
+        if(wave && skin.hasPartTexture("wavePalm")) {
+            const auto wrist=g.Save();
+            g.RotateTransform(18*std::sin(10*ph.time));
+            g.TranslateTransform(0.f,-9.f);
+            const bool drawn=layer("wavePalm",35,39);
+            g.Restore(wrist);
+            if(drawn) { g.Restore(st); return; }
+        }
         if(!layer("glove",30,32)) {
             const float greeting=unit(ph.greeting.value);
             if(ninja && greeting>0) {
@@ -214,8 +230,18 @@ class Painter {
         g.ScaleTransform(skin.shape.headScale,skin.shape.headScale);
         bool drawn=false;
         if(ph.sleepiness>.55f) drawn=layer("sleep",116,116);
-        else if(ph.petHeadIntensity>.28f) drawn=layer("happy",116,116);
+        else if(ph.petHeadIntensity>.28f || (!ninja && skin.hasPartTexture("wavePalm") && ph.greeting.value>.18f))
+            drawn=layer("happy",116,116);
+        else if(pose.sip>.84f) drawn=layer("sip",116,116);
         else if(ph.effectiveEyeClosure()>.65f) drawn=layer("blink",116,116);
+        else if(!ph.passwordFieldFocused) {
+            const auto& cues=ph.characterCues;
+            const auto face=g.Save();
+            if(cues.gaze>0) g.ScaleTransform(-1.f,1.f);
+            if(cues.curious) drawn=layer("cap",116,116);
+            if(!drawn && cues.gaze) drawn=layer("glance",116,116);
+            g.Restore(face);
+        }
         if(!drawn && !layer("helmet",116,116)) {
             if(ninja) hood(); else helmet();
         }
@@ -264,8 +290,22 @@ public:
     }
     void front() {
         // Hands can cover a sleeping face or a privacy pose, but never erase the keyboard deck.
+        const bool sleevesBehind=pose.sip>0 || (ph.lieIntensity.value>.1f && skin.hasPartTexture("wavePalm"));
+        if(sleevesBehind) for(int k=0;k<2;k++) sleeve(pose.limb[k],2*k-1);
         head();
-        for(int k=0;k<2;k++) arm(pose.limb[k],2*k-1);
+        if(pose.sip>.01f) {
+            const auto state=g.Save();
+            const float size=smooth(pose.sip*3);
+            V tip=mix(pose.cup,{pose.cup.x+8,pose.cup.y-35},size);
+            line(pearl,3.8f*size,{pose.cup.x,pose.cup.y-17*size},tip);
+            g.TranslateTransform(pose.cup.x,pose.cup.y);
+            layer("cup",29*size,44*size);
+            g.Restore(state);
+        }
+        for(int k=0;k<2;k++) {
+            if(!sleevesBehind) sleeve(pose.limb[k],2*k-1);
+            hand(pose.limb[k],2*k-1);
+        }
         if(ph.dizzyIntensity.value>.15f || ph.scruffDizzyIntensity.value>.15f)
             for(int i=0;i<3;i++) {
                 float a=ph.dizzyPhase+i*2.0944f;

@@ -757,7 +757,8 @@ inline bool SkinSpec::parse(const std::string& bytes, SkinSpec& out, std::string
         static const char* ptKeys[] = {
             "head", "body", "leftEar", "rightEar", "leftArm", "rightArm", "hindLeg", "tail",
             "leftIris", "rightIris", "leftHindPaw", "rightHindPaw",
-            "helmet", "sleep", "happy", "blink", "jacket", "upperArm", "forearm", "glove", "trouser", "boot"
+            "helmet", "sleep", "happy", "blink", "jacket", "upperArm", "forearm", "glove", "trouser", "boot",
+            "glance", "cap", "sip", "cup", "wavePalm"
         };
         for (const char* k : ptKeys) {
             const Value* pv = pts->get(k);

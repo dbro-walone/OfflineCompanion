@@ -16,6 +16,7 @@
 #include "../../shared/HuntDizzy.hpp"
 
 #include "../../shared/CompanionMotion.hpp"
+#include "../../shared/CharacterCues.hpp"
 
 enum class CatCoatTheme : int {
     ClassicBlack = 0,
@@ -484,6 +485,7 @@ public:
         lieIntensity.target = 0.0f;
         lieIntensity.value = 0.0f;
         lieIntensity.velocity = 0.0f;
+        characterCues = {};
         lastSkinSwapWakeTime_ = (now >= 0.0) ? now : nowSeconds();
     }
     Spring1D marqueeBoost{0.0f};
@@ -922,6 +924,7 @@ public:
     }
 
     companion::Motion companionMotion;
+    biped::CharacterCues characterCues;
     // Contact weights let different rigs keep their own rest pose and the same key locations.
     Spring1D contactLeft, contactRight, greeting, waveAmount;
 
@@ -1142,6 +1145,14 @@ public:
         const auto cue = companionMotion.update({now, idleSec,
             cursor.x - (beagleSkin || douniSkin ? 248.f : SeatAnchor.x), cursor.y - (bipedRig ? 111.f : 124.f),
             busy, settings.petInteraction && isCurrentlyPetting_ && petHeadIntensity > 0.5f});
+
+        if (bipedRig) {
+            characterCues.update(now, std::min(idleSec, now - engine.lastMouseClickTime),
+                std::hypot(cursor.x - SeatAnchor.x, cursor.y - 111.f), eyeGaze.point().x,
+                busy || companionMotion.active() || petHeadIntensity > .15f);
+        } else {
+            characterCues = {};
+        }
 
         // 3. Limb assignment (Left Paw, Right Paw, 3-Key Hind Foot!)
         constexpr double tapHoldWindow = 0.14;

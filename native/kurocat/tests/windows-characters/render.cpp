@@ -49,6 +49,47 @@ static void importTest() {
     puts("PASS: installed two character packs, reloaded and removed independently");
 }
 
+// Use a synthetic fixture. Personal character packs never enter the CI workspace.
+static void expressiveTest() {
+    std::string png,error;
+    assert(SkinLibrary::readFile(L"sample.png",png,error));
+    SkinSpec skin;
+    skin.id="fixture";
+    skin.renderStyle=SkinRenderStyle::Pilot;
+    for(auto key:{"helmet","happy","sleep","glance","cap","sip","cup","wavePalm","glove","jacket"}) {
+        auto& t=skin.partTextures[key];
+        t.key=key;
+        t.png.assign(png.begin(),png.end());
+        t.pixelWidth=128;
+        t.pixelHeight=96;
+    }
+    CatSettings settings;
+    for(int i=0;i<7;i++) {
+        CatPhysics rig;
+        rig.skinSwap.seed(skin);
+        if(i==0) rig.characterCues.gaze=-1;
+        if(i==1) rig.characterCues.curious=true;
+        if(i==2) rig.greeting.value=rig.waveAmount.value=1;
+        if(i==3) rig.characterCues.drink=1;
+        if(i==4) rig.sleepiness=rig.lieIntensity.value=1;
+        if(i>=5) {
+            rig.characterCues.drink=1;
+            inputTest(skin,i==6,rig,settings);
+            assert(rig.characterCues.drink==0);
+        }
+        Bitmap frame(360,320,PixelFormat32bppPARGB);
+        Graphics graphics(&frame);
+        CatRenderer::draw(graphics,rig,settings,skin);
+        if(i==3) {
+            rig.wakeForSkinSwap();
+            assert(biped::poseFor(rig,skin).sip==0);
+        }
+    }
+    for(auto key:{"glance","cap","happy","sip","cup","wavePalm","sleep","glove","jacket"})
+        assert(!skin.partTexture(key)->premulRGBA.empty());
+    puts("PASS: expressive layers, action cancellation, native keyboard and mouse contacts");
+}
+
 static void renderTests() {
     // Test image lives in the runner's empty test folder, never the user profile.
     Bitmap sample(128,96,PixelFormat32bppPARGB);
@@ -71,6 +112,7 @@ static void renderTests() {
     assert(companion::portrait && companion::portrait->GetWidth()==256);
 
     importTest();
+    expressiveTest();
     std::set<unsigned long long> hashes;
     Bitmap sheet(4*360,3*320,PixelFormat32bppPARGB);
     Bitmap actions(3*360,2*320,PixelFormat32bppPARGB);
