@@ -128,6 +128,46 @@ static void expressiveTest() {
     }
     for(auto key:{"upperArm","forearm"})
         assert(!skin.partTexture(key)->premulRGBA.empty());
+    // Interrupt a held cup or a raised palm with the far key. Exercise
+    // the same event handler, hit poses and GDI+ layers as the window.
+    skin.partTextureOptions.deskPose=true;
+    for(bool sip:{false,true}) {
+        CatPhysics rig;
+        rig.skinSwap.seed(skin);
+        rig.greeting.value=sip?0.f:1.f;
+        rig.characterCues.wavePhase=.55f;
+        rig.characterCues.drink=sip?1.f:0.f;
+        auto prev=biped::poseFor(rig,skin);
+        assert(sip ? prev.sip>.99f : prev.lift>.99f);
+        InputEngine input;
+        const auto key=PhysicalKey::K7;
+        const auto target=KeyboardLayout::canvasPointForKey(key);
+        input.activeKeys={key};
+        input.pressedOrder={key};
+        rig.triggerKeyDown(key,settings);
+        assert(rig.keyGlow.at(key)>.99f);
+        int landed=-1;
+        for(int frame=0;frame<24;frame++) {
+            rig.step(1.f/60,RECT{0,0,360,320},input,settings,false,false,false,false,false,true);
+            const auto p=biped::poseFor(rig,skin);
+            if(frame==0) {
+                assert(rig.leftPawTyping && rig.characterCues.hover[0].valid);
+                assert(!biped::withinRadius(p.limb[0].cuff,prev.limb[0].cuff,.01f));
+            }
+            if(landed<0 && biped::withinRadius(p.limb[0].hand,{target.x,target.y},2)) landed=frame;
+            assert(biped::withinRadius(p.limb[0].cuff,prev.limb[0].cuff,16));
+            assert(biped::withinRadius(p.limb[0].elbow,prev.limb[0].elbow,14));
+            if(sip && frame==5) assert(p.parkedCup>.95f && p.gripFade==0);
+            Bitmap image(360,320,PixelFormat32bppPARGB);
+            Graphics g(&image);
+            g.Clear(Color(0,0,0,0));
+            CatRenderer::draw(g,rig,settings,skin);
+            prev=p;
+        }
+        assert(landed>=0 && landed<=(sip?9:14));
+    }
+    skin.partTextureOptions.deskPose=false;
+    puts("PASS: desk wave and drink interrupted by a native key with immediate feedback");
     skin.partTextures.erase("grip");
     CatPhysics legacy;
     legacy.skinSwap.seed(skin);

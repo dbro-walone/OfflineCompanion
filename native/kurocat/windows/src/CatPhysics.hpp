@@ -1148,7 +1148,7 @@ public:
             busy, settings.petInteraction && isCurrentlyPetting_ && petHeadIntensity > 0.5f});
 
         if (bipedRig) {
-            characterCues.advance(dt, now, companionMotion.action() == companion::Action::Wave);
+            characterCues.advance(dt, now, companionMotion.action() == companion::Action::Wave, greeting.value);
             characterCues.update(now, std::min(idleSec, now - engine.lastMouseClickTime),
                 std::hypot(cursor.x - SeatAnchor.x, cursor.y - 111.f), eyeGaze.point().x,
                 busy || companionMotion.active() || petHeadIntensity > .15f);

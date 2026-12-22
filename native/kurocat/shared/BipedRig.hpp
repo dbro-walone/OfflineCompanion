@@ -21,6 +21,7 @@ struct Input {
     bool strawOnFace=false;
     HandHover hover[2]{};
     bool desk=false;
+    DeskRelease release{};
 };
 struct Limb { V shoulder, elbow, hand, hip, knee, foot, cuff; };
 struct Pose {
@@ -32,6 +33,7 @@ struct Pose {
     float press[2]{};
     bool desk=false;
     float lift=0;
+    float gripFade=1, parkedCup=0;
 };
 // Project a two-link arm onto its target. Increase reach for distant keys,
 // keeping the wrist exactly on the input target and the elbow on its own side.
@@ -68,15 +70,7 @@ inline void solveDesk(const Input& q, Pose& p, float d,float z,float reach,float
         const float s=k?1.f:-1.f;
         auto& a=p.limb[k];
         const float contact=unit(q.weight[k]);
-        float w=(.54f*contact+.46f*smooth(contact))*(1-z)*(1-d);
-        if(!k && q.hover[0].valid && (raise>0 || q.drink>0)) {
-            // Let the native greeting spring lower the arm before the key
-            // takes over. Finish by 4% lift so the spring tail cannot delay taps.
-            const float t=unit((1-std::cbrt(raise))/.66f);
-            const float transfer=.5f*(t+smooth(t))*(1-.65f*unit(q.drink));
-            w*=transfer;
-            p.press[0]*=transfer;
-        }
+        const float w=(.54f*contact+.46f*smooth(contact))*(1-z)*(1-d);
         const float lift=k?0:p.lift;
         a.shoulder={x+s*51*q.width*std::clamp(q.shoulders,.87f,1.12f),
                     y-17+s*30*p.roll-5*lift};
@@ -131,7 +125,7 @@ inline void solveDesk(const Input& q, Pose& p, float d,float z,float reach,float
         a.elbow=mix(a.elbow,{x+62*s,p.head.y+48},cover);
     }
 }
-inline Pose solve(Input q) {
+inline Pose basePose(Input q) {
     Pose p;
     const bool n=q.ninja;
     const float d=smooth(q.drag), z=smooth(q.sleep)*(1-d);
@@ -271,6 +265,84 @@ inline Pose solve(Input q) {
     }
     return p;
 }
+// Short acceleration and braking ramps leave room for a steady traverse.
+inline float travel(float t) {
+    constexpr float ramp=.16f;
+    t=unit(t);
+    if(t<ramp) return t*t/(2*ramp*(1-ramp));
+    if(t>1-ramp) return 1-(1-t)*(1-t)/(2*ramp*(1-ramp));
+    return (t-.5f*ramp)/(1-ramp);
+}
+inline Pose solve(Input q) {
+    auto& hand=q.hover[0];
+    const auto& start=q.release;
+    if(!q.desk || q.ninja || !q.grounded || !hand.valid || q.cover>0 || q.drag>.01f ||
+       q.sleep>.01f || (start.greeting<.01f && start.drink<.01f)) return basePose(q);
+
+    Input source=q;
+    source.greet=start.greeting;
+    source.wavePhase=start.phase;
+    source.drink=start.drink;
+    for(int i=0;i<2;i++) {
+        source.hover[i]={};
+        source.weight[i]=source.stroke[i]=0;
+    }
+    q.greet=q.drink=0;
+    if(start.age>.34f) return basePose(q);
+    const Pose from=basePose(source);
+    const float rampTime=hand.beganOnMouse?.22f:.135f;
+    const float duration=std::max(rampTime,.135f+.11f*from.lift+.010f*from.sip);
+    const float t=travel(start.age/duration);
+    // On a quick tap the normal eight-pixel hover can start before a raised
+    // hand has landed. Follow the current key, then release into that hover.
+    const float landing=1-smooth((start.age-duration-.016f)/.075f);
+    const float dx=hand.tx-hand.x, dy=hand.ty-hand.y-hand.clearance;
+    const float pad=hand.mouse ? 0 : .85f*(1-smooth(std::hypot(dx,dy)/14));
+    hand.x+=landing*pad*dx;
+    hand.y+=landing*(hand.clearance+pad*dy);
+    Pose p=basePose(q);
+    // Put the can down behind the keyboard. After release it has its own
+    // path, so it cannot follow the fingers across a row of keys.
+    if(from.sip>.001f) {
+        const float lower=travel(start.age/.11f);
+        p.gripFade=1-smooth((start.age-.016f)/.047f);
+        p.parkedCup=smooth(from.sip*4)*smooth(start.age/.045f)*(1-smooth((start.age-.18f)/.15f));
+        p.cup=mix(from.cup,{from.cup.x+10,238},lower);
+        p.straw={p.cup.x+13-7*lower,p.cup.y-40};
+    }
+    if(t>=1) return p;
+
+    Input goal=q;
+    // The flight already animates the reach. Do not apply the native
+    // rest-to-contact envelope a second time to its moving destination.
+    goal.hover[0].amount=unit(hand.amount/std::max(.001f,unit(start.age/rampTime)));
+    const auto end=basePose(goal).limb[0];
+    const auto& begin=from.limb[0];
+    auto& a=p.limb[0];
+    a.shoulder=mix(begin.shoulder,end.shoulder,t);
+    a.cuff=mix(begin.cuff,end.cuff,t);
+    const V u={begin.cuff.x-begin.elbow.x,begin.cuff.y-begin.elbow.y};
+    const V v={end.cuff.x-end.elbow.x,end.cuff.y-end.elbow.y};
+    const float angle=std::atan2(u.y,u.x)*(1-t)+std::atan2(v.y,v.x)*t;
+    const float length=std::hypot(u.x,u.y)*(1-t)+std::hypot(v.x,v.y)*t;
+    // Share the arc between elbow and cuff. On the way to the mouse
+    // there is less space on the outside of the upper arm.
+    const V polar={a.cuff.x-length*std::cos(angle),a.cuff.y-length*std::sin(angle)};
+    const V straight=mix(begin.elbow,end.elbow,t);
+    const float outside=unit((130-end.cuff.x)/50);
+    a.elbow=mix(straight,polar,.55f-.2f*outside);
+    const float arc=.115f+.39f*outside;
+    a.cuff.x+=arc*(straight.x-polar.x);
+    a.cuff.y+=arc*(straight.y-polar.y);
+    a.hand={a.cuff.x+4,a.cuff.y+19};
+    p.lift=from.lift*(1-t);
+    p.palm=from.palm*(1-t);
+    p.wrist=from.wrist*(1-t);
+    p.sip=from.sip*(1-t);
+    p.head=mix(from.head,p.head,t);
+    p.angle=from.angle+(p.angle-from.angle)*t;
+    return p;
+}
 inline bool withinRadius(V a,V b,float r) { return std::hypot(a.x-b.x,a.y-b.y)<=r; }
 inline bool onLink(V v,V a,V b,float r) {
     float x=b.x-a.x,y=b.y-a.y;
@@ -290,7 +362,7 @@ inline int hit(const Pose& p,V v) {
                 if(withinRadius(v,palm,22)) return 2;
             } else if(withinRadius(v,a.hand,14)) return 2;
         }
-        if(p.sip>.08f && withinRadius(v,p.cup,27)) return 2;
+        if((p.sip>.08f || p.parkedCup>.2f) && withinRadius(v,p.cup,27)) return 2;
         if(withinRadius(v,p.head,p.radius*.94f)) return 1;
         if(withinRadius(v,p.chest,59)) return 2;
         for(const auto& a:p.limb)

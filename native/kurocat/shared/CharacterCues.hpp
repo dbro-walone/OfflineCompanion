@@ -9,6 +9,8 @@ struct HandHover {
     float x=0, y=0, vx=0, vy=0, tx=0, ty=0;
     float amount=0, wait=0;
     bool mouse=false, valid=false;
+    bool beganOnMouse=false;
+    float clearance=0, clearanceSpeed=0;
 
     void step(float dt,bool down,bool onMouse,float targetX,float targetY,bool otherTyping=false) {
         if(down) {
@@ -17,7 +19,7 @@ struct HandHover {
             amount=std::min(1.f,amount+dt/(mouse ? .22f : .135f));
             tx=targetX;
             ty=targetY;
-            if(!valid) { x=tx; y=ty; valid=true; }
+            if(!valid) { x=tx; y=ty; valid=true; beganOnMouse=mouse; }
         } else if(valid) {
             wait=otherTyping && !mouse && amount>=.9f ? .32f : std::max(0.f,wait-dt);
             if(wait<=0) amount=std::max(0.f,amount-dt/.26f);
@@ -37,12 +39,22 @@ struct HandHover {
         };
         follow(x,vx,tx);
         follow(y,vy,gy);
+        // Separate just the lift on release. The height of the next row
+        // must still follow the same spring as horizontal movement.
+        follow(clearance,clearanceSpeed,ty-gy);
     }
+};
+
+// Snapshot the gesture just before contact, never the key. Keep the start
+// fixed through repeats and chords while the destination follows live input.
+struct DeskRelease {
+    float age=0, greeting=0, phase=-1, drink=0;
 };
 
 // Runtime-only state. All assets are optional; the pack contains no commands.
 struct CharacterCues {
     HandHover hover[2]{};
+    DeskRelease release{};
     float drink = 0;
     bool curious = false;
     int gaze = 0;
@@ -59,7 +71,10 @@ struct CharacterCues {
         speed[side] = std::min(560.f, std::max(0.f,speed[side])+395.f);
     }
 
-    void advance(float dt, double now, bool wave) {
+    void advance(float dt, double now, bool wave, float greeting=0) {
+        if(!hover[0].valid)
+            release={0,greeting,wavePhase,std::min(drink,1-hover[1].amount)};
+        release.age=std::min(.5f,release.age+dt);
         if(wave && !waving) waveStart = now;
         // Keep the phase on interruption. The native greeting spring winds down
         // the raised arm from its actual angle, even before the first oscillation.

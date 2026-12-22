@@ -15,6 +15,7 @@ inline Pose poseFor(const CatPhysics& ph, const SkinSpec& skin) {
         skin.hasPartTexture("press") && skin.hasPartTexture("wavePalm") &&
         (!canDrink || !q.strawOnFace);
     q.wavePhase=ph.characterCues.wavePhase;
+    q.release=ph.characterCues.release;
     for(int k=0;k<2;k++) {
         q.stroke[k]=ph.characterCues.stroke[k];
         q.hover[k]=ph.characterCues.hover[k];
@@ -160,7 +161,7 @@ class Painter {
         const float lift=s<0 ? pose.lift : 0;
         const float open=smooth((lift-.23f)/.23f);
         const float pivot=smooth(lift/.37f);
-        const float hold=s<0 ? smooth(pose.sip*4) : 0;
+        const float hold=s<0 ? smooth(pose.sip*4)*pose.gripFade : 0;
         if(hold>.999f) return;
         const auto state=g.Save();
         g.TranslateTransform(a.cuff.x,a.cuff.y);
@@ -305,7 +306,7 @@ class Painter {
         const bool next=skin.hasPartTexture(to);
         // Match the eye line during a turn. The face moves continuously
         // between sockets while the high-contrast iris changes over quickly.
-        const float opacity=offset.x!=0 ? smooth((t-.36f)/.28f) : t;
+        const float opacity=(offset.x!=0 || offset.y!=0) ? smooth((t-.36f)/.28f) : t;
         if(!next || t<.999f) {
             const float alpha=next ? unit(4*(1-opacity)) : 1.f;
             const auto st=g.Save();
@@ -332,6 +333,7 @@ class Painter {
         const float closure=unit(ph.effectiveEyeClosure());
         float activity=std::max(press(-1),press(1));
         if(ph.leftPawOnMouse || cues.hover[0].mouse) activity=press(1);
+        const bool typing=pose.desk && activity>.75f && skin.hasPartTexture("focus");
         if(ph.passwordFieldFocused || ph.pluginPrivacyCover) {
             facePair("helmet","blink",1);
         } else if(ph.sleepiness>.22f) {
@@ -339,9 +341,12 @@ class Painter {
                 facePair("helmet","blink",unit(ph.sleepiness/.44f));
             else facePair("blink","sleep",(ph.sleepiness-.44f)/.16f);
         } else if(joy>.025f && skin.hasPartTexture("happy")) {
-            sequence("smile","happy",joy);
+            if(typing && joy<.5f && skin.hasPartTexture("smile"))
+                facePair("focus","smile",joy*2,false,{0,-.065f});
+            else sequence("smile","happy",joy);
         } else if(pose.sip>.001f) {
             if(!skin.hasPartTexture("turn")) facePair("helmet","sip",(pose.sip-.55f)/.22f);
+            else if(pose.sip<.4f && typing) facePair("focus","turn",pose.sip/.4f,false,{-.075f,-.035f});
             else if(pose.sip<.4f) facePair("helmet","turn",(pose.sip-.12f)/.27f,false,{-.04f,.025f});
             else if(!skin.hasPartTexture("purse")) facePair("turn","sip",(pose.sip-.59f)/.13f);
             else if(pose.sip<.68f) facePair("turn","purse",(pose.sip-.41f)/.25f,false,{-.045f,-.015f});
@@ -391,6 +396,11 @@ class Painter {
         }
         g.Restore(st);
     }
+    void straw(float opacity) {
+        if(opacity<=.01f) return;
+        Gdiplus::Pen pen(Gdiplus::Color((Tone(255*opacity)<<24)|pearl),pose.desk?4.4f:3.5f);
+        g.DrawLine(&pen,pose.cup.x,pose.cup.y-(pose.desk?22.f:17.f),pose.straw.x,pose.straw.y);
+    }
 public:
     Painter(G& graphics,const CatPhysics& physics,const SkinSpec& spec,Decoder decoder,Tone eye):
         g(graphics),ph(physics),skin(spec),decode(decoder),ninja(spec.renderStyle==SkinRenderStyle::Ninja),
@@ -431,20 +441,23 @@ public:
             }
         }
         g.Restore(state);
+        if(pose.parkedCup>.001f) {
+            straw(pose.parkedCup);
+            const auto cupState=g.Save();
+            g.TranslateTransform(pose.cup.x,pose.cup.y);
+            layer("cup",33,51,pose.parkedCup);
+            g.Restore(cupState);
+        }
     }
     void front() {
         // Hands can cover a sleeping face or a privacy pose, but never erase the keyboard deck.
         const bool sleevesBehind=!ninja && (skin.hasPartTexture("wavePalm") || pose.sip>0);
         if(sleevesBehind) for(int k=0;k<2;k++) sleeve(pose.limb[k],2*k-1);
         head();
-        if(pose.sip>.001f) {
+        if(pose.sip>.001f && pose.gripFade>.001f) {
             const auto state=g.Save();
-            const float opacity=smooth(pose.sip*4);
-            const V bottom={pose.cup.x,pose.cup.y-(pose.desk?22.f:17.f)};
-            if(opacity>.01f) {
-                Gdiplus::Pen straw(Gdiplus::Color((Tone(255*opacity)<<24)|pearl),pose.desk?4.4f:3.5f);
-                g.DrawLine(&straw,bottom.x,bottom.y,pose.straw.x,pose.straw.y);
-            }
+            const float opacity=smooth(pose.sip*4)*pose.gripFade;
+            straw(opacity);
             g.TranslateTransform(pose.cup.x,pose.cup.y);
             if(skin.hasPartTexture("grip")) {
                 g.TranslateTransform(pose.desk?-10.f:-8.f,0.f);
