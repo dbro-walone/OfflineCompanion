@@ -9,6 +9,11 @@ inline Pose poseFor(const CatPhysics& ph, const SkinSpec& skin) {
     const bool canDrink=skin.hasPartTexture("sip") && skin.hasPartTexture("cup");
     q.grounded=!q.ninja && (skin.hasPartTexture("wavePalm") || canDrink);
     q.strawOnFace=!skin.hasPartTexture("grip");
+    q.desk=skin.partTextureOptions.deskPose && !q.ninja &&
+        skin.hasPartTexture("helmet") && skin.hasPartTexture("jacket") &&
+        skin.hasPartTexture("upperArm") && skin.hasPartTexture("forearm") &&
+        skin.hasPartTexture("press") && skin.hasPartTexture("wavePalm") &&
+        (!canDrink || !q.strawOnFace);
     q.wavePhase=ph.characterCues.wavePhase;
     for(int k=0;k<2;k++) {
         q.stroke[k]=ph.characterCues.stroke[k];
@@ -137,6 +142,13 @@ class Painter {
         return pose.press[s<0 ? 0 : 1];
     }
     void sleeve(const Limb& a,int s) {
+        if(pose.desk) {
+            // Overlap the rounded UV ends through the bend without moving the wrist.
+            const float overlap=7.f/std::max(25.f,std::hypot(a.cuff.x-a.elbow.x,a.cuff.y-a.elbow.y));
+            link(a.shoulder,mix(a.shoulder,a.elbow,.89f),31,cloth,"upperArm",s<0);
+            link(mix(a.elbow,a.cuff,-overlap),a.cuff,30,cloth,"forearm",s<0);
+            return;
+        }
         const bool slim=ninja || skin.hasPartTexture("wavePalm");
         V cuff=a.hand;
         cuff.y-=14*press(s);
@@ -144,7 +156,33 @@ class Painter {
         link(a.shoulder,a.elbow,slim?17:21,cloth,"upperArm",s<0);
         link(a.elbow,cuff,slim?15:18,ninja?shadow:cloth,"forearm",s<0);
     }
+    void deskHand(const Limb& a,int s) {
+        const float lift=s<0 ? pose.lift : 0;
+        const float open=smooth((lift-.23f)/.23f);
+        const float pivot=smooth(lift/.37f);
+        const float hold=s<0 ? smooth(pose.sip*4) : 0;
+        if(hold>.999f) return;
+        const auto state=g.Save();
+        g.TranslateTransform(a.cuff.x,a.cuff.y);
+        if(open<.999f) {
+            auto relaxed=g.Save();
+            g.RotateTransform(s*(22.f*(1-press(s))+97*pivot));
+            g.ScaleTransform(float(s)*(1-.22f*pivot),1);
+            g.TranslateTransform(0.f,3.8f+4.f*pivot);
+            layer("press",37,35,unit(2*(1-open))*(1-hold));
+            g.Restore(relaxed);
+        }
+        if(open>.001f) {
+            // Rotate the palm at its base so the cuff stays on the sleeve.
+            g.RotateTransform(deskPalmAngle(pose)*57.29578f);
+            g.TranslateTransform(0.f,-15.f);
+            g.ScaleTransform(float(s)*(.67f+.33f*smooth((lift-.35f)/.65f)),1);
+            layer("wavePalm",43,51,open);
+        }
+        g.Restore(state);
+    }
     void hand(const Limb& a,int s) {
+        if(pose.desk) { deskHand(a,s); return; }
         const auto st=g.Save();
         g.TranslateTransform(a.hand.x,a.hand.y);
         const float open=!ninja && s<0 && skin.hasPartTexture("wavePalm") ? smooth((pose.palm-.28f)/.44f) : 0;
@@ -371,12 +409,12 @@ public:
             line(0x7499b4,55,{-27,-4},{27,-4});
         }
         g.Restore(st);
-        for(int k=0;k<2;k++) leg(pose.limb[k],2*k-1);
+        if(!pose.desk) for(int k=0;k<2;k++) leg(pose.limb[k],2*k-1);
         auto state=g.Save();
         g.TranslateTransform(pose.chest.x,pose.chest.y);
         g.RotateTransform(pose.roll*57.29578f);
         g.ScaleTransform(skin.shape.bodyWidth,1);
-        if(!layer("jacket",78,76)) {
+        if(!layer("jacket",pose.desk?132.f:78.f,pose.desk?107.f:76.f)) {
             oval(ink,0,-1,37,39); oval(cloth,0,-1,34,36);
             if(ninja) {
                 line(shadow,10,{-22,-19},{9,20});
@@ -402,15 +440,15 @@ public:
         if(pose.sip>.001f) {
             const auto state=g.Save();
             const float opacity=smooth(pose.sip*4);
-            const V bottom={pose.cup.x,pose.cup.y-17};
+            const V bottom={pose.cup.x,pose.cup.y-(pose.desk?22.f:17.f)};
             if(opacity>.01f) {
-                Gdiplus::Pen straw(Gdiplus::Color((Tone(255*opacity)<<24)|pearl),3.5f);
+                Gdiplus::Pen straw(Gdiplus::Color((Tone(255*opacity)<<24)|pearl),pose.desk?4.4f:3.5f);
                 g.DrawLine(&straw,bottom.x,bottom.y,pose.straw.x,pose.straw.y);
             }
             g.TranslateTransform(pose.cup.x,pose.cup.y);
             if(skin.hasPartTexture("grip")) {
-                g.TranslateTransform(-8.f,0.f);
-                layer("grip",44,47,opacity);
+                g.TranslateTransform(pose.desk?-10.f:-8.f,0.f);
+                layer("grip",pose.desk?56.f:44.f,pose.desk?60.f:47.f,opacity);
             } else layer("cup",29,44,opacity);
             g.Restore(state);
         }

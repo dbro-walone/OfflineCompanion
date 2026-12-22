@@ -96,6 +96,38 @@ static void expressiveTest() {
     for(auto key:{"glance","cap","happy","sip","wavePalm","sleep","glove","jacket",
                   "smile","blink","focus","press","turn","purse","grip"})
         assert(!skin.partTexture(key)->premulRGBA.empty());
+    // A complete set of sleeves alone must not opt older packs into the desk pose.
+    for(auto key:{"upperArm","forearm"}) {
+        auto& t=skin.partTextures[key];
+        t.key=key;
+        t.png.assign(png.begin(),png.end());
+        t.pixelWidth=128;
+        t.pixelHeight=96;
+    }
+    assert(!skin.partTextureOptions.deskPose);
+    for(bool mouse:{false,true}) {
+        CatPhysics rig;
+        assert(!biped::poseFor(rig,skin).desk);
+        skin.partTextureOptions.deskPose=true;
+        rig.skinSwap.seed(skin);
+        inputTest(skin,mouse,rig,settings); // Fingertip contacts and head hit zone.
+        const auto p=biped::poseFor(rig,skin);
+        assert(p.desk);
+        for(int i=0;i<(mouse?1:2);++i)
+            assert(p.limb[i].cuff.y<p.limb[i].hand.y);
+        Bitmap frame(360,320,PixelFormat32bppPARGB);
+        {
+            Graphics graphics(&frame);
+            graphics.Clear(Color(0,0,0,0));
+            CatRenderer::draw(graphics,rig,settings,skin);
+        }
+        Color head;
+        assert(frame.GetPixel(int(p.head.x),int(p.head.y),&head)==Ok && head.GetA()>0);
+        skin.partTextureOptions.deskPose=false;
+        assert(!biped::poseFor(rig,skin).desk);
+    }
+    for(auto key:{"upperArm","forearm"})
+        assert(!skin.partTexture(key)->premulRGBA.empty());
     skin.partTextures.erase("grip");
     CatPhysics legacy;
     legacy.skinSwap.seed(skin);

@@ -20,8 +20,9 @@ struct Input {
     float wavePhase=-1, stroke[2]{};
     bool strawOnFace=false;
     HandHover hover[2]{};
+    bool desk=false;
 };
-struct Limb { V shoulder, elbow, hand, hip, knee, foot; };
+struct Limb { V shoulder, elbow, hand, hip, knee, foot, cuff; };
 struct Pose {
     V head, chest;
     float angle=0, radius=0, roll=0;
@@ -29,6 +30,8 @@ struct Pose {
     V cup{}, straw{};
     float sip=0, palm=0, wrist=0;
     float press[2]{};
+    bool desk=false;
+    float lift=0;
 };
 // Project a two-link arm onto its target. Increase reach for distant keys,
 // keeping the wrist exactly on the input target and the elbow on its own side.
@@ -38,6 +41,95 @@ inline V joint(V a,V b,float segment,float side) {
     const float bow=std::sqrt(std::max(0.f,segment*segment-d*d*.25f));
     const float f=side*bow/std::max(12.f,d);
     return {(a.x+b.x)*.5f+dy*f,(a.y+b.y)*.5f-dx*f};
+}
+// Desk characters sit just behind the native input deck. Targets are still
+// fingertip locations on that deck. The arm ends at a separate wrist pivot.
+inline void solveDesk(const Input& q, Pose& p, float d,float z,float reach,float follow,
+                      float raise,float beat,float floatY) {
+    p.desk=true;
+    const float cover=unit(q.cover);
+    p.lift=raise*(1-.25f*unit(q.weight[0]));
+    const float x=184+q.shift+std::clamp(.16f*follow,-10.f,10.f)+22*d*q.swing-3*p.sip;
+    const float y=208+floatY-2*p.lift+3*reach+7*z-7*d;
+    p.chest={x,y};
+    p.roll=.78f*q.lean+.36f*d*q.swing+.12f*z-.035f*p.lift-.028f*p.sip;
+    p.radius=81*q.headScale;
+    p.angle=.78f*q.tilt+.55f*p.roll+.33f*z;
+    p.head={x+40*p.roll+7*q.yaw+14*z,
+            y-99+q.nod*.62f+5*q.pitch+17*z+2*reach};
+    const float sip=p.sip;
+    const float swallow=.5f-.5f*std::cos(5.6f*q.time);
+    p.head.y+=sip*(2.5f*swallow-3)+11*sip*(1-sip);
+    p.angle+=sip*(.04f+.024f*swallow);
+    const float c=std::cos(p.angle),sn=std::sin(p.angle);
+    const V lip={p.head.x+2*p.radius*(-.24f*c-.335f*sn),
+                 p.head.y+2*p.radius*(-.24f*sn+.335f*c)};
+    for(int k=0;k<2;k++) {
+        const float s=k?1.f:-1.f;
+        auto& a=p.limb[k];
+        const float contact=unit(q.weight[k]);
+        float w=(.54f*contact+.46f*smooth(contact))*(1-z)*(1-d);
+        if(!k && q.hover[0].valid && (raise>0 || q.drink>0)) {
+            // Let the native greeting spring lower the arm before the key
+            // takes over. Finish by 4% lift so the spring tail cannot delay taps.
+            const float t=unit((1-std::cbrt(raise))/.66f);
+            const float transfer=.5f*(t+smooth(t))*(1-.65f*unit(q.drink));
+            w*=transfer;
+            p.press[0]*=transfer;
+        }
+        const float lift=k?0:p.lift;
+        a.shoulder={x+s*51*q.width*std::clamp(q.shoulders,.87f,1.12f),
+                    y-17+s*30*p.roll-5*lift};
+        a.shoulder.x+=w*std::clamp(.14f*(q.contact[k].x-a.shoulder.x),-9.f,9.f);
+        a.shoulder.y+=4*w;
+        // Pivot the wrist around the elbow on the way up. Interpolating the
+        // two endpoints separately collapses the forearm mid-wave.
+        V elbow={x+s*(88+11*lift),y+13-23*lift+s*p.roll*18};
+        // As the hand passes in front of the shoulder, let the elbow
+        // flare and foreshorten the projected forearm by a few pixels.
+        const float sweep=4*lift*(1-lift);
+        a.shoulder.x+=8*sweep;
+        elbow.x-=5*sweep;
+        const float arc=.18f-lift*(2.02f-.16f*beat);
+        const float radius=39-6*sweep;
+        V cuff={elbow.x-s*radius*std::cos(arc),elbow.y+radius*std::sin(arc)};
+        if(!k) {
+            const float path=4*sip*(1-sip);
+            elbow.x-=18*sip+7*path;
+            elbow.y-=21*sip;
+            cuff=mix(cuff,{lip.x-33,lip.y+44},sip);
+            cuff.x-=8*path;
+            cuff.y+=13*path;
+        }
+        cuff=mix(cuff,{x+s*37+13,y+9},z);
+        if(!k) {
+            elbow.x+=17*z;
+            elbow.y+=6*z;
+            a.shoulder.x+=12*z;
+        }
+        cuff=mix(cuff,{x+s*68,y+31+6*std::sin(q.time*4+s)},d);
+        // An open palm is anchored at its cuff. A key is anchored at the index pad.
+        V rest={cuff.x-s*4,cuff.y+19};
+        a.hand=mix(rest,q.contact[k],w);
+        a.hand.y-=(9*w*(1-w)+q.stroke[k]*(.35f+.65f*w))*(1-z)*(1-d);
+        a.hand=mix(a.hand,{p.head.x+s*32,p.head.y+8},cover);
+        a.cuff={a.hand.x+s*4,a.hand.y-19};
+        if(!k && sip>0) {
+            p.cup={a.cuff.x+20,a.cuff.y-4};
+            p.straw={p.cup.x+13,p.cup.y-40};
+        }
+        // Outward elbow pole. Dampen the bend for short reaches, and keep
+        // the shoulder from changing sides as a finger lifts off a near key.
+        const float dx=a.cuff.x-a.shoulder.x,dy=a.cuff.y-a.shoulder.y;
+        const float span=std::hypot(dx,dy);
+        const float r=43*std::clamp(q.reach,.93f,1.1f);
+        const float bow=std::sqrt(std::max(100.f,r*r-.25f*span*span));
+        const float turn=std::atan2(-s*dx,std::max(29.f,dy));
+        const V bent={a.shoulder.x+.5f*dx+s*bow*std::cos(turn),
+                      a.shoulder.y+.5f*dy+bow*std::sin(turn)};
+        a.elbow=mix(elbow,bent,w);
+        a.elbow=mix(a.elbow,{x+62*s,p.head.y+48},cover);
+    }
 }
 inline Pose solve(Input q) {
     Pose p;
@@ -66,7 +158,14 @@ inline Pose solve(Input q) {
     const float beat=std::sin(swing);
     p.palm=smooth((raise-.15f)/.68f)*(1-wl);
     p.wrist=p.palm*(.38f*std::sin(swing-.54f)-.12f);
-    p.sip=grounded ? smooth(q.drink*(1-reach))*free : 0;
+    // The drink cue winds down on input. For the desk pose, avoid
+    // accelerating that return by multiplying two decay envelopes.
+    const float sip=q.desk ? std::min(q.drink,1-reach) : q.drink*(1-reach);
+    p.sip=grounded ? smooth(sip)*free : 0;
+    if(grounded && q.desk) {
+        solveDesk(q,p,d,z,reach,follow,raise,beat,floatY);
+        return p;
+    }
 
     // Feet stay planted. Let shoulder reach and the native shift spring do
     // most of the work so alternating taps don't bounce the entire torso.
@@ -177,7 +276,28 @@ inline bool onLink(V v,V a,V b,float r) {
     float x=b.x-a.x,y=b.y-a.y;
     return withinRadius(v,mix(a,b,unit(((v.x-a.x)*x+(v.y-a.y)*y)/std::max(.01f,x*x+y*y))),r);
 }
+inline float deskPalmAngle(const Pose& p) {
+    return p.wrist+1.065f*(1-smooth((p.lift-.35f)/.65f));
+}
 inline int hit(const Pose& p,V v) {
+    if(p.desk) {
+        for(int k=0;k<2;k++) {
+            const auto& a=p.limb[k];
+            if(withinRadius(v,a.cuff,17)) return 2;
+            if(!k && p.lift>.23f) {
+                const float angle=deskPalmAngle(p);
+                const V palm={a.cuff.x+19*std::sin(angle),a.cuff.y-19*std::cos(angle)};
+                if(withinRadius(v,palm,22)) return 2;
+            } else if(withinRadius(v,a.hand,14)) return 2;
+        }
+        if(p.sip>.08f && withinRadius(v,p.cup,27)) return 2;
+        if(withinRadius(v,p.head,p.radius*.94f)) return 1;
+        if(withinRadius(v,p.chest,59)) return 2;
+        for(const auto& a:p.limb)
+            if(onLink(v,a.shoulder,a.elbow,17)||onLink(v,a.elbow,a.cuff,17)) return 2;
+        if(v.y>=232 && v.y<=296 && v.x>=58 && v.x<=294) return v.x<118 ? 4 : 3;
+        return 0;
+    }
     if(withinRadius(v,p.head,p.radius)) return 1;
     if(withinRadius(v,p.chest,42)) return 2;
     for(const auto& a:p.limb)

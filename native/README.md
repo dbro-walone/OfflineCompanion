@@ -70,4 +70,6 @@
 
 提供 wavePalm 或完整饮水素材时使用双脚着地的站姿。带 helmet 和 wavePalm 的 pilot 角色支持分阶段表情过渡。各张头部图应对齐头顶、下巴和眼睛高度。按键、点击、拖动会中断自主喝水。双手跟随原生键鼠目标，连击间隙在键盘上方短暂停留。挥手、喝水与表情过渡使用活动刷新率，结束后恢复空闲调度。
 
-旧包可以继续使用。附加图层可直接写入角色包的 partTextures，编码与尺寸限制同上。现有 RoleBuilder 只导出基础图层。
+Windows 原生版的 pilot 角色可在 `partTextureOptions` 中设置 `"deskPose": true`，将上半身放在键盘后方。需要 helmet、jacket、upperArm、forearm、press 和 wavePalm，支持饮水时还需要 grip。袖口随手腕转动，指尖对准原生键鼠坐标。请用圆角袖片和不含手臂的外套图，以便屈肘时重叠。
+
+旧包可以继续使用。未启用伏案姿势或图层不全时沿用原有姿势。附加图层可直接写入角色包的 partTextures，编码与尺寸限制同上。现有 RoleBuilder 只导出基础图层。

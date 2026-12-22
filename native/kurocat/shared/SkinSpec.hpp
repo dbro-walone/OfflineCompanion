@@ -95,6 +95,7 @@ struct SkinPartTextureOptions {
     bool hideDefaultPupil = false;
     bool hideDefaultNose = false;
     bool hideDefaultMouth = false;
+    bool deskPose = false;
 };
 
 struct SkinPalette {
@@ -794,7 +795,8 @@ inline bool SkinSpec::parse(const std::string& bytes, SkinSpec& out, std::string
         };
         if (!readOptBool("hideDefaultPupil", s.partTextureOptions.hideDefaultPupil) ||
             !readOptBool("hideDefaultNose", s.partTextureOptions.hideDefaultNose) ||
-            !readOptBool("hideDefaultMouth", s.partTextureOptions.hideDefaultMouth)) {
+            !readOptBool("hideDefaultMouth", s.partTextureOptions.hideDefaultMouth) ||
+            !readOptBool("deskPose", s.partTextureOptions.deskPose)) {
             return false;
         }
     }

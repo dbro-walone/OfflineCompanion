@@ -133,8 +133,53 @@ int main() {
     assert(hand.mouse && withinRadius(solve(q).limb[0].hand,{78,258},.01f));
     q.grounded=false;
     assert(solve(q).press[0]==0 && solve(q).limb[0].hand.y<210);
+    Input desk;
+    desk.grounded=true;
+    assert(!solve(desk).desk);
+    desk.desk=true;
+    desk.width=1.04f;
+    desk.headScale=1.12f;
+    desk.greet=1;
+    V previousCuff{};
+    for(int frame=0;frame<=105;++frame) {
+        desk.wavePhase=frame/105.f;
+        const auto p=solve(desk);
+        const auto& a=p.limb[0];
+        assert(p.desk && hit(p,p.head)==1);
+        assert(!withinRadius(a.shoulder,a.cuff,15));
+        assert(withinRadius(a.elbow,a.cuff,40) && !withinRadius(a.elbow,a.cuff,32));
+        if(frame) assert(withinRadius(previousCuff,a.cuff,8));
+        if(p.lift>.9f) assert(hit(p,{a.cuff.x,a.cuff.y-28})==2);
+        previousCuff=a.cuff;
+    }
+    desk.greet=0;
+    desk.drink=1;
+    desk.tilt=.18f;
+    for(int frame=0;frame<80;frame++) {
+        desk.time=frame*dt;
+        const auto p=solve(desk);
+        const auto c=std::cos(p.angle),sn=std::sin(p.angle);
+        const V lip={p.head.x+p.radius*(-.48f*c-.67f*sn),p.head.y+p.radius*(-.48f*sn+.67f*c)};
+        assert(withinRadius(p.straw,lip,.01f) && hit(p,p.cup)==2);
+    }
+    desk.drink=0;
+    desk.sleep=1;
+    for(const auto& a:solve(desk).limb) assert(withinRadius(a.cuff,a.elbow,49));
+    desk.sleep=0;
+    for(V target:{V{78,258},V{142,259},V{192,258}}) {
+        desk.weight[0]=1;
+        desk.contact[0]=target;
+        const auto a=solve(desk).limb[0];
+        assert(withinRadius(a.hand,target,.01f));
+        assert(std::abs(a.hand.y-a.cuff.y-19)<.01f);
+    }
+    desk.ninja=true;
+    assert(!solve(desk).desk);
     SkinSpec s;
     std::string error;
+    const std::string pilot=R"({"formatVersion":2,"name":"test","renderStyle":"pilot","palette":{"body":"#285679","paws":"#f2b635","iris":"#493024"},"partTextureOptions":{"deskPose":)";
+    assert(SkinSpec::parse(pilot+"true}}",s,error) && s.partTextureOptions.deskPose);
+    assert(!SkinSpec::parse(pilot+"1}}",s,error) && error.find("deskPose")!=std::string::npos);
     for(auto key:{"glance","cap","sip","cup","wavePalm","smile","focus","turn","purse","press","grip"}) {
         std::string json=std::string(R"({"name":"test","formatVersion":2,"renderStyle":"pilot","palette":{"body":"#285679","paws":"#f2b635","iris":"#493024"},"partTextures":{")")+key+R"(":"not_png"}})";
         assert(!SkinSpec::parse(json,s,error) && error.find(key)!=std::string::npos);
