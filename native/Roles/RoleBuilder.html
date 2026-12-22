@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'">
+<title>角色工坊 · OfflineCompanion</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#152b40;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1060px;margin:auto;padding:42px 26px}h1{font-size:30px;margin:0 0 4px}h2{font-size:18px;margin:0 0 6px}p{margin:0 0 16px;color:#51677c}b{color:#08766d;font-size:13px;letter-spacing:.1em}
+form{display:grid;grid-template-columns:minmax(230px,1fr) minmax(420px,2fr);gap:22px;margin-top:28px}
+section{border:1px solid #dce4eb;background:white;border-radius:18px;padding:24px;box-shadow:0 5px 20px #132a4510}
+input,select,button{font:inherit;border-radius:9px;padding:9px;border:1px solid #c8d4df;background:white;color:inherit;max-width:100%}
+button,select,input[type=color]{cursor:pointer}label{display:block;margin:14px 0 0}input,select{display:block;width:100%;margin-top:5px;accent-color:#08766d}
+input[type=color]{height:40px;padding:3px}#colors{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#parts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.item{text-align:center;border:1px dashed #c2d2de;border-radius:12px;background:#f6f9fb;position:relative;overflow:hidden}
+.item label{cursor:pointer;margin:0;padding:12px 2px}.item:hover,.item:focus-within{border-color:#0a8879;background:#eefaf6}
+.item img,.item span{display:block;width:100%;height:52px;object-fit:contain;font-size:27px;color:#738ca1}
+.item input{opacity:0;position:absolute;width:1px;height:1px}.item small{display:block;font-size:12px;color:#52677a}
+.item button{position:absolute;right:5px;top:4px;border:0;padding:0 7px;background:#edf1f4}
+footer{margin-top:20px;color:#51677c;font-size:13px}#export{background:#08766d;color:white;font-weight:600;width:100%;padding:12px;border:none}
+#export:disabled{opacity:.45}output{display:block;font-size:13px;margin:16px 0;overflow-wrap:anywhere}output.error{color:#b42931}
+@media(max-width:760px){form{grid-template-columns:1fr}main{padding:20px 12px}section{padding:16px}#parts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<main>
+<b>OFFLINE COMPANION</b><h1>角色工坊</h1>
+<p>为角色选择动作，按需替换部件。图片在本机处理，导出的文件会包含你选中的图片。</p>
+<form>
+<section><h2>角色设定</h2>
+<label>角色名称<input id="title" value="我的伙伴" maxlength="36" required></label>
+<label>动作模板<select id="rig"><option value="pilot">星航员 · 漂浮与挥手</option><option value="ninja">忍者 · 结印与冥想</option></select></label>
+<div id="colors"><label>服装<input id="suit" type="color" value="#f4f8ff"></label><label>点缀<input id="accent" type="color" value="#36cabc"></label><label>眼睛<input id="eyes" type="color" value="#83edff"></label></div>
+<label>头部比例<input id="scale" type="range" min="90" max="115" value="100"></label>
+<label>躯干宽度<input id="width" type="range" min="85" max="135" value="100"></label>
+<output id="status" aria-live="polite"></output>
+<button id="export">导出 .kurocat 角色包</button>
+</section>
+<section><h2>分层图片</h2><p>点击部件选择透明 PNG。按下方比例居中，每边最多 512 像素，每张不超过 512 KB。未选图的部件沿用模板。</p>
+<div id="parts"></div>
+<footer>头部图片包含完整五官，表情图需保持相同位置和大小。手臂与裤腿竖直摆放，关节朝上和下。手套和鞋按画面右侧绘制，另一侧自动镜像。</footer>
+</section></form>
+<footer>导出后把文件拖到桌宠上，或右键选择「角色与皮肤 → 导入角色或皮肤」。每个角色可单独切换和删除。此工具只组装现有部件，不会自动拆分全身照片。</footer>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),parts={},pending=new Set(),errors=new Map();
+const slots=[['helmet','完整头部','1 ∶ 1'],['blink','眨眼','1 ∶ 1'],['happy','开心','1 ∶ 1'],['sleep','睡眠','1 ∶ 1'],['jacket','躯干','1 ∶ 1'],['upperArm','上臂','1 ∶ 2'],['forearm','前臂','1 ∶ 2'],['glove','手套','1 ∶ 1'],['trouser','腿部','1 ∶ 2'],['boot','鞋','4 ∶ 3']];
+function pack(){
+ return JSON.stringify({formatVersion:2,name:el('title').value.trim(),renderStyle:el('rig').value,
+ palette:{body:el('suit').value,paws:el('accent').value,iris:el('eyes').value},
+ shape:{headScale:el('scale').value/100,bodyWidth:el('width').value/100},partTextures:parts});
+}
+function refresh(){
+ const bytes=new Blob([pack()]).size;
+ const error=errors.values().next().value||(!el('title').value.trim()?'请填写角色名称':bytes>2097152?'角色包超过 2 MB，请减小图片或移除部分图层':'');
+ el('status').textContent=error||(pending.size?'正在读取图片…':Object.keys(parts).length+' 个部件 · '+Math.ceil(bytes/1024)+' KB / 2048 KB');
+ el('status').className=error?'error':'';
+ el('export').disabled=!!error||!!pending.size;
+}
+for(const [key,name,ratio] of slots) {
+ const item=document.createElement('div'); item.className='item';
+ item.innerHTML='<label><span>＋</span>'+name+'<small>'+ratio+'</small><input type="file" accept="image/png"></label><button type="button" hidden aria-label="移除'+name+'">×</button>';
+ el('parts').append(item);
+ const input=item.querySelector('input'),remove=item.querySelector('button'),icon=item.querySelector('span');
+ input.id=key;
+ remove.onclick=()=>{delete parts[key];errors.delete(key);input.value='';icon.textContent='＋';remove.hidden=true;refresh()};
+ input.onchange=async()=>{
+  const file=input.files[0];if(!file)return;
+  pending.add(key);input.disabled=true;remove.hidden=true;refresh();
+  try{
+   if(file.size>524288)throw Error('图片超过 512 KB');
+   const data=new Uint8Array(await file.arrayBuffer());
+   if([137,80,78,71,13,10,26,10].some((b,i)=>data[i]!==b))throw Error('请使用 PNG');
+   const header=new DataView(data.buffer);
+   if(Math.max(header.getUint32(16),header.getUint32(20))>512) throw Error('宽高须在 512 像素以内');
+   const img=new Image();
+   img.src=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)});
+   await img.decode();
+   parts[key]=img.src.split(',')[1];icon.replaceChildren(img);errors.delete(key);
+  }catch(e){errors.set(key,name+' · '+(e.message||'图片无法读取'));input.value=''}
+  finally{pending.delete(key);input.disabled=false;remove.hidden=false;refresh()}
+ };
+}
+document.querySelector('form').oninput=refresh;
+el('rig').onchange=()=>{
+ [el('suit').value,el('accent').value,el('eyes').value]=el('rig').value==='pilot'?['#f4f8ff','#36cabc','#83edff']:['#374669','#ec374e','#ffcc60'];
+ refresh();
+};
+document.querySelector('form').onsubmit=e=>{
+ e.preventDefault();refresh();if(el('export').disabled)return;
+ const link=document.createElement('a');
+ link.href=URL.createObjectURL(new Blob([pack()],{type:'application/octet-stream'}));
+ link.download=el('title').value.trim().replace(/[\\/:*?"<>|]/g,'_')+'.kurocat';link.click();
+ setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+};
+refresh();
+</script></html>

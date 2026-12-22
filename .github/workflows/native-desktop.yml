@@ -20,6 +20,8 @@ jobs:
           persist-credentials: false
       - name: Check rig, skins, local plugins, keyboard and interaction logic
         run: bash native/check-native.sh
+      - name: Export character layers from the offline builder and load in C++
+        run: bash native/check-builder.sh
   windows:
     runs-on: windows-latest
     timeout-minutes: 10

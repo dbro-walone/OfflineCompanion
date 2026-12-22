@@ -35,7 +35,13 @@ inline Pose solve(const Input& q) {
     const bool n=q.ninja;
     const float d=smooth(q.drag), z=smooth(q.sleep)*(1-d);
     const float floatY=std::sin(q.time*(n?2.8f:1.9f))*(n?1.4f:5.5f)*(1-z);
-    const float x=184+q.shift+q.swing*28*d, y=(n?177.f:165.f)+floatY+z*(n?9:21)-d*21;
+    // Follow reaches with the shoulders before extending the forearms.
+    const float free=(1-z)*(1-d)*(1-unit(q.cover));
+    const float wl=unit(q.weight[0])*free, wr=unit(q.weight[1])*free;
+    float follow=((q.contact[0].x-156)*wl+(q.contact[1].x-212)*wr)/std::max(1.f,wl+wr);
+    float reach=std::max(wl,wr);
+    const float x=184+q.shift+q.swing*28*d+std::clamp(.46f*follow,-33.f,33.f);
+    const float y=(n?177.f:165.f)+floatY+z*(n?9:21)-d*21+reach*(n?16:23);
     p.chest={x,y};
     p.roll=q.lean+q.swing*d*.42f+(n?0:.31f)*z+q.dizzy*.14f*std::sin(8*q.time);
     p.head={x+p.roll*40+q.yaw*8+(n?0:24)*z,
@@ -46,10 +52,10 @@ inline Pose solve(const Input& q) {
         auto& a=p.limb[k];
         const float s=k?1.f:-1.f;
         const float kick=std::sin(q.time*4+s)*d;
-        a.hip={x+s*16*q.width,y+21};
-        a.knee=mix({x+s*(n?43.f:34.f)*q.width,y+(n?22.f:32.f)+floatY*s},
+        a.hip={x+s*16*q.width,y+21-11*reach};
+        a.knee=mix({x+s*(n?43.f:34.f)*q.width,y+(n?22.f:32.f)+floatY*s-16*reach},
                    {x+s*17+kick*9,y+46},d);
-        a.foot=mix({x+s*(n?51.f:38.f)*q.width,y+(n?48.f:55.f)+s*floatY*.65f},
+        a.foot=mix({x+s*(n?51.f:38.f)*q.width,y+(n?48.f:55.f)+s*floatY*.65f-reach*(n?16:23)},
                    {x+s*(20+kick*9)+q.swing*18,y+73+kick*5},d);
         a.foot=mix(a.foot,{x+s*(n?10.f:42.f),223-s*3},z);
         a.shoulder={x+s*(n?26.f:32.f)*q.width*q.shoulders,y-9+p.roll*s*22};
@@ -66,7 +72,9 @@ inline Pose solve(const Input& q) {
         rest=mix(rest,{x+s*(42+kick*9)+q.swing*22,y+44+kick*5},d);
         a.hand=mix(rest,q.contact[k],unit(q.weight[k])*(1-d)*(1-z));
         a.hand=mix(a.hand,{p.head.x+s*21,p.head.y+3},unit(q.cover));
-        a.elbow=joint(a.shoulder,a.hand,(n?31.f:34.f)*q.reach,s);
+        float span=std::hypot(a.hand.x-a.shoulder.x,a.hand.y-a.shoulder.y);
+        const float length=(n?31.f:34.f)*q.reach;
+        a.elbow=joint(a.shoulder,a.hand,std::max(length,.51f*span),s);
     }
     return p;
 }

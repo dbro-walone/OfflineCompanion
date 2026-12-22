@@ -228,12 +228,13 @@ public:
     void body() {
         const auto st=g.Save();
         g.TranslateTransform(pose.chest.x,pose.chest.y);
-        if(ninja) {
+        // Custom torsos own the backpack / sword silhouette.
+        if(ninja && !skin.hasPartTexture("jacket")) {
             line(ink,12,{-52,24},{66,-65});
             line(shadow,6,{-52,24},{65,-65});
             line(gold,5,{42,-60},{55,-42});
             line(accent,4,{54,-54},{64,-62});
-        } else {
+        } else if(!skin.hasPartTexture("jacket")) {
             line(ink,61,{-27,-4},{27,-4});
             line(0x7499b4,55,{-27,-4},{27,-4});
         }
