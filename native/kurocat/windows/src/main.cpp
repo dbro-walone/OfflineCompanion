@@ -4714,7 +4714,7 @@ void showSettingsWindow(AppState& app) {
         y = 116;
 
         // 0. Cat Skin + [Delete] + [Batch Manage...]
-        addTabCtrl(0, L"STATIC", tr(L"\u732B\u54AA\u76AE\u80A4", L"Cat Skin", L"Скин кота"), SS_LEFT, xL, mid(20), 80, 20, 0);
+        addTabCtrl(0, L"STATIC", tr(L"角色与皮肤", L"Character", L"Персонаж"), SS_LEFT, xL, mid(20), 80, 20, 0);
         addTabCtrl(0, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, xC, y, 206, 220, ID_COAT_COMBO);
         addTabCtrl(0, L"BUTTON", tr(L"\u5220\u9664", L"Delete", L"Удалить"), BS_OWNERDRAW | WS_TABSTOP, 332, y, 52, 24, ID_BTN_DEL_SKIN);
         addTabCtrl(0, L"BUTTON", tr(L"\u6279\u91CF\u7BA1\u7406\u2026", L"Manage...", L"Скины..."), BS_OWNERDRAW | WS_TABSTOP, 390, y, 94, 24, ID_BTN_BATCH_SKINS);
@@ -5263,7 +5263,7 @@ void tickAndRender(AppState& app) {
     }
 
     const SkinSpec& curSkin = activeSkin(app);
-    bool isClassicBuiltIn = (curSkin.id == "builtin:0" || curSkin.id == "builtin:1" || curSkin.id == "builtin:2" || curSkin.id == "builtin:3");
+    const bool isClassicBuiltIn = curSkin.builtIn && curSkin.renderStyle == SkinRenderStyle::Standard;
     if (!app.isDragging) {
         updateGamepad(app,now,dt,curSkin.supportsGamepad());
     }

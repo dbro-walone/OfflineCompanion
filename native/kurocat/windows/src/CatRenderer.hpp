@@ -30,7 +30,7 @@ enum class CatHitZone {
     Body
 };
 
-// The four built-in coats expressed as SkinSpecs, using the exact 8-bit colours the GDI+ renderer always
+// The first four coats retain the exact 8-bit colours the GDI+ renderer always
 // used, so built-ins render exactly as before. (skins/*.kurocat are the portable templates of these coats.)
 inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
     static const std::vector<SkinSpec> skins = [] {
@@ -573,7 +573,7 @@ public:
         float fallAngle = -dizzyFall * 1.46f + std::sin(physics.time * 9.5f) * 0.16f * preWobble;
         float fallShiftX = dizzyFall * 56.0f;
         float fallShiftY = dizzyFall * 20.0f;
-        bool isClassic = isClassicBlack(skin) || isSiamese(skin) || isShorthair(skin) || isOrangeWhite(skin);
+        bool isClassic = skin.builtIn && skin.renderStyle == SkinRenderStyle::Standard;
         float sharedSleepHead = isClassic ? (standardBuild().headLift - buildOf(skin).headLift) * lieS : 0.0f;
 
         Pt headCenter = {
@@ -3254,7 +3254,7 @@ private:
             g.DrawPath(&mpen, &mp);
         }
         if (isPatternedBuiltIn(skin)) drawPatternedMuzzle(g, yawRad, pitchRad);
-        if (physics.yawnAmount > 0.03f) {
+        if (skin.id != "builtin:4" && physics.yawnAmount > 0.03f) {
             float yawn = std::clamp(physics.yawnAmount, 0.0f, 1.0f);
             Pt mouthCenter = projectHead3D(0.0f, 16.2f + yawn * 2.2f, 30.2f, yawRad, pitchRad);
             drawYawnMouth(g, mouthCenter, yawn, skin);
