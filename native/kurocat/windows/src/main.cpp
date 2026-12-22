@@ -507,7 +507,7 @@ std::wstring localizedSkinName(int lang, const SkinSpec& skin) {
     if (skin.builtIn) {
         if (skin.id == "builtin:4") return pickLang(lang,L"星夜忍者",L"Star Ninja",L"Звёздный ниндзя");
         if (skin.id == "builtin:5") return pickLang(lang,L"比格犬",L"Beagle",L"Бигль");
-        if (skin.id == "builtin:6") return pickLang(lang,L"我的卡通头像",L"My avatar",L"Мой аватар");
+        if (skin.id == "builtin:6") return pickLang(lang,L"星航员 · 我的形象",L"Pilot · My avatar",L"Пилот · Мой аватар");
         if (skin.id == "builtin:0") return pickLang(lang, L"\u7ECF\u5178\u5C0F\u9ED1\u732B", L"Classic Black Cat", L"Классический чёрный кот");
         if (skin.id == "builtin:1") return pickLang(lang, L"\u6316\u7164\u66B9\u7F57\u732B", L"Siamese Cat", L"Сиамский кот");
         if (skin.id == "builtin:2") return pickLang(lang, L"\u7F8E\u77ED\uFF08\u94F6\u864E\u6591\u52A0\u767D\uFF09", L"Silver Tabby Shorthair", L"Серебристый табби с белым");
@@ -1447,7 +1447,7 @@ void syncSkinSwapNow(AppState& app) {
 }
 
 static int availableCoats() {
-    return companion::portrait ? int(CatCoatTheme::Count) : int(CatCoatTheme::Portrait);
+    return int(CatCoatTheme::Count);
 }
 
 static void selectCharacter(CatSettings& settings, CatCoatTheme coat) {
@@ -1497,11 +1497,7 @@ static void removePortrait(AppState& app) {
         MessageBoxW(app.hwnd, pickLang(lang,L"清除失败",L"Could not remove avatar",L"Ошибка удаления"),L"OfflineCompanion",MB_OK);
         return;
     }
-    if (app.settings.coatTheme == CatCoatTheme::Portrait) {
-        if (app.settings.customSkin.empty()) selectCharacter(app.settings, CatCoatTheme::ClassicBlack);
-        else app.settings.coatTheme = CatCoatTheme::ClassicBlack;
-        app.settings.saveToRegistry();
-    }
+
     companion::portrait.reset();
     app.physics.skinSwap.seed(activeSkin(app), int(app.settings.eyeTheme), app.settings.overrideSkinIris);
     app.forceRedraw = true;
@@ -4878,7 +4874,7 @@ void showSettingsWindow(AppState& app) {
 
     addFooterCtrl(L"BUTTON", tr(L"开源许可", L"License", L"Лицензия"), BS_OWNERDRAW | WS_TABSTOP, 20, H - 40, 108, 28, ID_BTN_LICENSE);
     addFooterCtrl(L"BUTTON", tr(L"\u76AE\u80A4\u76EE\u5F55", L"Skins Dir", L"Папка"), BS_OWNERDRAW | WS_TABSTOP, 260, H - 40, 84, 28, ID_BTN_OPEN_SKINS_DIR);
-    addFooterCtrl(L"BUTTON", tr(L"\u5BFC\u5165\u76AE\u80A4\u2026", L"Import Skin...", L"Импорт скина..."), BS_OWNERDRAW | WS_TABSTOP, 382, H - 40, 118, 28, ID_BTN_IMPORT_SKIN);
+    addFooterCtrl(L"BUTTON", tr(L"导入角色或皮肤…", L"Import character or skin...", L"Импорт скина..."), BS_OWNERDRAW | WS_TABSTOP, 382, H - 40, 118, 28, ID_BTN_IMPORT_SKIN);
 
     restyleSettingsControls(win);
     settings_ui::rebuildCombosAndSync(app);
@@ -4943,7 +4939,7 @@ void showContextMenu(AppState& app, POINT screenPt) {
                     CMD_COAT_BASE + i, name.c_str());
     }
     AppendMenuW(coatMenu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(coatMenu, MF_STRING, CMD_IMPORT_PORTRAIT, tr(L"导入或替换卡通头像…", L"Import or replace avatar...", L"Загрузить аватар..."));
+    AppendMenuW(coatMenu, MF_STRING, CMD_IMPORT_PORTRAIT, tr(L"为星航员设置头像…", L"Set pilot portrait...", L"Загрузить аватар..."));
     if (companion::portrait)
         AppendMenuW(coatMenu, MF_STRING, CMD_REMOVE_PORTRAIT, tr(L"清除头像…", L"Remove avatar...", L"Удалить аватар..."));
     size_t listed = std::min<size_t>(app.skins.skins.size(), CMD_SKIN_RANGE);
@@ -4954,7 +4950,7 @@ void showContextMenu(AppState& app, POINT screenPt) {
                     CMD_SKIN_SELECT_BASE + (UINT)i, utf8ToWide(app.skins.displayName(s)).c_str());
     }
     AppendMenuW(coatMenu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(coatMenu, MF_STRING, CMD_IMPORT_SKIN, tr(L"\u5BFC\u5165\u76AE\u80A4\u2026", L"Import Skin...", L"Импорт скина..."));
+    AppendMenuW(coatMenu, MF_STRING, CMD_IMPORT_SKIN, tr(L"导入角色或皮肤…", L"Import character or skin...", L"Импорт скина..."));
     AppendMenuW(coatMenu, MF_STRING, CMD_OPEN_SKINS_DIR, tr(L"\u6253\u5F00\u76AE\u80A4\u76EE\u5F55", L"Open Skins Folder", L"Открыть папку скинов"));
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)coatMenu, tr(L"角色与皮肤", L"Characters & skins", L"Персонажи и скины"));
     AppendMenuW(menu, MF_STRING | (app.settings.companionEnabled ? MF_CHECKED : 0), CMD_COMPANION_MOTION,
@@ -5323,7 +5319,7 @@ void tickAndRender(AppState& app) {
                      curSkin.renderStyle == SkinRenderStyle::Douni,
                      isClassicBuiltIn,
                      curSkin.renderStyle == SkinRenderStyle::Beagle,
-                     app.isDragging || app.inContextMenu || app.isRotating || app.activeResizeCorner >= 0);
+                     app.isDragging || app.inContextMenu || app.isRotating || app.activeResizeCorner >= 0, curSkin.isBiped());
     app.keySound.updatePurrMood(std::max(app.physics.petHeadIntensity, app.physics.petBodyIntensity),
                                 app.physics.sleepiness,
                                 app.physics.lieIntensity.value,
@@ -6538,10 +6534,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     Gdiplus::GdiplusStartup(&gdipToken, &gdipInput, nullptr);
 
     companion::portrait = companion::cropPortrait(SkinLibrary::baseDir()+L"\\portrait.png");
-    if (!companion::portrait && app.settings.coatTheme == CatCoatTheme::Portrait) {
-        if (app.settings.customSkin.empty()) selectCharacter(app.settings, CatCoatTheme::ClassicBlack);
-        else app.settings.coatTheme = CatCoatTheme::ClassicBlack;
-    }
+
     app.physics.skinSwap.seed(activeSkin(app), static_cast<int>(app.settings.eyeTheme), app.settings.overrideSkinIris);
 
     // Refresh auto-start exe path if user enabled auto-start and moved OfflineCompanionNative.exe
@@ -6768,6 +6761,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     CatSettings::saveStatsToRegistry(app.statsDay, app.input.totalKeystrokesToday, app.physics.totalPetSessions);
     g_app = nullptr;
     companion::portrait.reset();
+    app.physics.skinSwap = {};
+    app.skins.skins.clear();
     CatRenderer::cleanupGdiplusCaches();
     Gdiplus::GdiplusShutdown(gdipToken);
     if (app.oleInitialized) OleUninitialize();

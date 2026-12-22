@@ -1,0 +1,275 @@
+#pragma once
+#include "CompanionFaces.hpp"
+#include "../../shared/BipedRig.hpp"
+
+namespace biped {
+inline Pose poseFor(const CatPhysics& ph, const SkinSpec& skin) {
+    Input q;
+    q.ninja=skin.renderStyle==SkinRenderStyle::Ninja;
+    q.time=ph.time;
+    q.shift=ph.bodyShiftX.value;
+    q.lean=ph.bodyTilt.value;
+    q.tilt=ph.headTilt.value;
+    q.yaw=ph.headYaw.value;
+    q.pitch=ph.headPitch.value;
+    q.nod=ph.headOffsetY.value;
+    q.drag=ph.scruffDrag.value;
+    q.swing=ph.scruffSwing.value;
+    q.sleep=ph.lieIntensity.value;
+    q.wave=ph.waveAmount.value;
+    q.greet=ph.greeting.value;
+    q.cover=ph.pluginFrontPawCoverProgress;
+    q.dizzy=ph.dizzyIntensity.value;
+    q.width=skin.shape.bodyWidth;
+    q.headScale=skin.shape.headScale;
+    q.shoulders=skin.shape.armSpacing;
+    q.reach=skin.shape.armLength;
+    q.weight[0]=ph.contactLeft.value;
+    q.weight[1]=ph.contactRight.value;
+    const auto l=ph.leftPaw.point(), r=ph.rightPaw.point();
+    q.contact[0]={l.x,l.y};
+    q.contact[1]={r.x,r.y};
+    if(ph.leftPawOnMouse) q.contact[0].y+=3*std::max({ph.mousePressLeft.value,ph.mousePressRight.value,ph.mousePressMiddle.value});
+    if(ph.holdsGamepad()) {
+        const kuropad::Board board(ph.gamepad,ph.time,184+q.shift);
+        for(int i=0;i<2;++i) {
+            auto v=kuropad::paw(board,ph.gamepad,!i,i?ph.gamepad.rightLift:ph.gamepad.leftLift,184+q.shift,226.f);
+            q.contact[i]={v.x,v.y};
+            q.weight[i]=1;
+        }
+    }
+    return solve(q);
+}
+
+// All drawing is in the same 360 x 320 logical coordinate space as input.
+class Painter {
+    using G=Gdiplus::Graphics;
+    using Tone=unsigned;
+    using Decoder=Gdiplus::Bitmap*(*)(const SkinPartTexture&);
+    G& g;
+    const CatPhysics& ph;
+    const SkinSpec& skin;
+    Decoder decode;
+    const bool ninja;
+    const Pose pose;
+    static constexpr Tone ink=0x142038, shadow=0x354565, pearl=0xf8fbff, gold=0xffcc60;
+    const Tone cloth,accent,iris;
+    static Tone rgb(const SkinColor& c) {
+        return (Tone(c.r*255+.5)<<16)|(Tone(c.g*255+.5)<<8)|Tone(c.b*255+.5);
+    }
+    static Gdiplus::Color color(Tone c) { return Gdiplus::Color(0xff000000u|c); }
+    void oval(Tone c,float x,float y,float rx,float ry) {
+        Gdiplus::SolidBrush b(color(c));
+        g.FillEllipse(&b,x-rx,y-ry,2*rx,2*ry);
+    }
+    void line(Tone c,float w,V a,V b) {
+        Gdiplus::Pen pen(color(c),w);
+        pen.SetStartCap(Gdiplus::LineCapRound); pen.SetEndCap(Gdiplus::LineCapRound);
+        g.DrawLine(&pen,a.x,a.y,b.x,b.y);
+    }
+    void poly(Tone c,std::initializer_list<Gdiplus::PointF> pts) {
+        Gdiplus::SolidBrush b(color(c));
+        g.FillPolygon(&b,pts.begin(),int(pts.size()));
+    }
+    void star(float x,float y,float r,Tone c) {
+        poly(c,{{x,y-r},{x+r*.25f,y-r*.25f},{x+r,y},{x+r*.25f,y+r*.25f},
+                {x,y+r},{x-r*.25f,y+r*.25f},{x-r,y},{x-r*.25f,y-r*.25f}});
+    }
+    bool layer(const char* key,float w,float h) {
+        if(auto* tex=skin.partTexture(key)) {
+            if(auto* bitmap=decode(*tex)) {
+                g.DrawImage(bitmap,-w/2,-h/2,w,h);
+                return true;
+            }
+        }
+        return false;
+    }
+    void link(V a,V b,float size,Tone clothColor,const char* key,bool reverse) {
+        if(skin.hasPartTexture(key)) {
+            auto state=g.Save();
+            g.TranslateTransform((a.x+b.x)/2,(a.y+b.y)/2);
+            g.RotateTransform(std::atan2(a.x-b.x,b.y-a.y)*57.29578f);
+            if(reverse) g.ScaleTransform(-1,1);
+            const bool drawn=layer(key,size+6,std::hypot(a.x-b.x,a.y-b.y)+size*.85f);
+            g.Restore(state);
+            if(drawn) return;
+        }
+        line(ink,size+5,a,b);
+        line(clothColor,size,a,b);
+    }
+    void leg(const Limb& a,int s) {
+        link(a.hip,a.knee,22,ninja?shadow:cloth,"trouser",s<0);
+        link(a.knee,a.foot,19,ninja?cloth:0xacc7da,"trouser",s<0);
+        const auto st=g.Save();
+        g.TranslateTransform(a.foot.x,a.foot.y);
+        g.ScaleTransform(float(s),1);
+        g.RotateTransform(ph.scruffDrag.value*26-12+ph.lieIntensity.value*12);
+        if(!layer("boot",39,30)) {
+            line(ink,24,{-4,0},{9,0});
+            line(ninja?shadow:cloth,18,{-4,-1},{9,-1});
+            line(ink,5,{-9,8},{14,8});
+            line(ninja?0x8494b7:accent,5,{-6,-6},{6,-6});
+        }
+        g.Restore(st);
+    }
+    void arm(const Limb& a,int s) {
+        link(a.shoulder,a.elbow,ninja?17:21,cloth,"upperArm",s<0);
+        link(a.elbow,a.hand,ninja?15:18,ninja?shadow:cloth,"forearm",s<0);
+        const auto st=g.Save();
+        g.TranslateTransform(a.hand.x,a.hand.y);
+        g.ScaleTransform(float(s),1);
+        if(!layer("glove",30,32)) {
+            const float greeting=unit(ph.greeting.value);
+            if(ninja && greeting>0) {
+                line(ink,9,{-5,0},{-5,-23*greeting});
+                line(0xffd1a0,5,{-5,0},{-5,-22*greeting});
+            }
+            const Tone glove=ninja?0x485778:pearl;
+            oval(ink,0,0,14,14);
+            oval(glove,0,0,11,11);
+            oval(ink,-9,2,6,7);
+            oval(glove,-8,2,4,5);
+            line(accent,4,{-4,-5},{6,-5});
+            if(ninja) line(0x8b99b1,2,{-4,3},{5,3});
+        }
+        g.Restore(st);
+    }
+    void eyes(float spacing,float y) {
+        const float shut=unit(ph.effectiveEyeClosure());
+        const auto gaze=ph.eyeGaze.point();
+        for(int s:{-1,1}) {
+            float x=s*spacing;
+            if(shut>.78f) {
+                float arch=ph.isHappyClosedEyes()?-3.f:2.f;
+                line(iris,3,{x-7,y},{x,y+arch});
+                line(iris,3,{x,y+arch},{x+7,y});
+            } else {
+                float h=(1-shut)*(ninja?9.f:11.f);
+                x+=gaze.x*5;
+                float cy=y+gaze.y*4;
+                oval(iris,x,cy,6.7f,h);
+                oval(pearl,x+1,cy-h*.43f,2.3f,h*.24f);
+                if(ninja) line(cloth,4,{x-s*9,cy-h+1},{x+s*9,cy-h-4});
+            }
+        }
+    }
+    void hood() {
+        float flutter=std::sin(5*ph.time)*5+ph.scruffSwing.value*14;
+        poly(accent,{{-27,-25},{-76,-33+flutter},{-103,-14+flutter},{-81,-17+flutter},{-89,-6+flutter},{-35,-10}});
+        poly(accent,{{-44,-19},{-77,1+flutter},{-81,21+flutter},{-65,7+flutter},{-31,-4}});
+        oval(ink,-12,-53,20,18);
+        oval(cloth,-12,-54,16,14);
+        line(accent,7,{-25,-44},{-1,-46});
+        oval(ink,0,0,57,52);
+        oval(cloth,0,0,54,49);
+        oval(ink,0,6,49,31);
+        poly(accent,{{-52,-25},{-26,-31},{17,-30},{51,-24},{54,-10},{2,-14},{-53,-9}});
+        float cx=ph.headYaw.value*11;
+        oval(ink,cx,-22,13,13);
+        star(cx,-22,11,gold);
+        oval(ink,cx,-22,2,2);
+        eyes(20,6);
+        poly(shadow,{{-42,23},{0,17},{43,23},{20,36},{-20,36}});
+        poly(cloth,{{-42,26},{0,20},{43,26},{18,40},{-18,40}});
+        line(0x607299,2,{-8,26},{-2,29});
+        line(0x607299,2,{0,25},{6,28});
+        poly(accent,{{-39,33},{6,39},{39,31},{39,44},{0,51},{-39,45}});
+        poly(accent,{{24,39},{40,41},{53,65+flutter},{40,60+flutter},{35,69+flutter}});
+        oval(ink,32,42,8,8); star(32,42,6,gold);
+    }
+    void helmet() {
+        line(ink,5,{39,-26},{52,-58});
+        oval(ink,52,-58,8,8); oval(accent,52,-58,5,5);
+        for(int s:{-1,1}) {
+            line(ink,25,{56.f*s,-11},{56.f*s,13});
+            line(accent,19,{56.f*s,-11},{56.f*s,13});
+        }
+        oval(ink,0,0,62,58);
+        oval(cloth,0,0,59,55);
+        oval(0x98b5ce,0,4,54,47);
+        oval(ink,0,1,52,46);
+        oval(0x173653,0,3,47,41);
+        if(skin.builtIn && companion::portrait && !ph.passwordFieldFocused && ph.sleepiness<.6f) {
+            auto state=g.Save();
+            Gdiplus::GraphicsPath path;
+            path.AddEllipse(-42.f,-40.f,84.f,84.f);
+            g.SetClip(&path,Gdiplus::CombineModeIntersect);
+            g.DrawImage(companion::portrait.get(),-43.f,-41.f,86.f,86.f);
+            g.Restore(state);
+        } else {
+            eyes(17,0);
+            if(ph.sleepiness<.6f && !ph.passwordFieldFocused) {
+                line(accent,3,{-5,15},{0,18}); line(accent,3,{0,18},{5,15});
+                for(float x:{-31.f,31.f}) oval(0xff8f8c,x,11,5,2.7f);
+            }
+        }
+        line(pearl,5,{-36,-24},{-28,-31});
+        oval(pearl,-20,-35,3,2.4f);
+        line(accent,5,{-10,50},{10,50});
+    }
+    void head() {
+        auto st=g.Save();
+        g.TranslateTransform(pose.head.x,pose.head.y);
+        g.RotateTransform(pose.angle*57.29578f);
+        g.ScaleTransform(skin.shape.headScale,skin.shape.headScale);
+        bool drawn=false;
+        if(ph.sleepiness>.55f) drawn=layer("sleep",116,116);
+        else if(ph.petHeadIntensity>.28f) drawn=layer("happy",116,116);
+        else if(ph.effectiveEyeClosure()>.65f) drawn=layer("blink",116,116);
+        if(!drawn && !layer("helmet",116,116)) {
+            if(ninja) hood(); else helmet();
+        }
+        g.Restore(st);
+    }
+public:
+    Painter(G& graphics,const CatPhysics& physics,const SkinSpec& spec,Decoder decoder,Tone eye):
+        g(graphics),ph(physics),skin(spec),decode(decoder),ninja(spec.renderStyle==SkinRenderStyle::Ninja),
+        pose(poseFor(ph,spec)),cloth(rgb(spec.palette.body)),accent(rgb(spec.palette.paws)),iris(eye) {}
+    void body() {
+        const auto st=g.Save();
+        g.TranslateTransform(pose.chest.x,pose.chest.y);
+        if(ninja) {
+            line(ink,12,{-52,24},{66,-65});
+            line(shadow,6,{-52,24},{65,-65});
+            line(gold,5,{42,-60},{55,-42});
+            line(accent,4,{54,-54},{64,-62});
+        } else {
+            line(ink,61,{-27,-4},{27,-4});
+            line(0x7499b4,55,{-27,-4},{27,-4});
+        }
+        g.Restore(st);
+        for(int k=0;k<2;k++) leg(pose.limb[k],2*k-1);
+        auto state=g.Save();
+        g.TranslateTransform(pose.chest.x,pose.chest.y);
+        g.RotateTransform(pose.roll*57.29578f);
+        g.ScaleTransform(skin.shape.bodyWidth,1);
+        if(!layer("jacket",78,76)) {
+            oval(ink,0,-1,37,39); oval(cloth,0,-1,34,36);
+            if(ninja) {
+                line(shadow,10,{-22,-19},{9,20});
+                line(ink,10,{22,-19},{-13,20});
+                line(ink,11,{-28,17},{28,17});
+                line(accent,5,{-28,17},{28,17});
+                oval(gold,0,17,6,6);
+            } else {
+                line(ink,20,{-11,8},{11,8});
+                line(0x486181,15,{-11,8},{11,8});
+                line(accent,5,{-11,8},{-3,8});
+                oval(gold,9,8,3,3);
+                line(ink,6,{-22,23},{22,23});
+            }
+        }
+        g.Restore(state);
+    }
+    void front() {
+        // Hands can cover a sleeping face or a privacy pose, but never erase the keyboard deck.
+        head();
+        for(int k=0;k<2;k++) arm(pose.limb[k],2*k-1);
+        if(ph.dizzyIntensity.value>.15f || ph.scruffDizzyIntensity.value>.15f)
+            for(int i=0;i<3;i++) {
+                float a=ph.dizzyPhase+i*2.0944f;
+                star(pose.head.x+std::cos(a)*39,pose.head.y-59+std::sin(a)*7,6,gold);
+            }
+    }
+};
+} // namespace biped

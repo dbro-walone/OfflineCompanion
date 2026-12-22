@@ -1,0 +1,8 @@
+{
+  "name": "青竹 · 忍者",
+  "formatVersion": 2,
+  "renderStyle": "ninja",
+  "palette": {"body": "#225862", "paws": "#37D7AF", "iris": "#A6FFE2"},
+  "shape": {"headScale": 1.04, "armSpacing": 0.92, "bodyWidth": 0.95},
+  "partTextures": {}
+}

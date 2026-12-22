@@ -5,6 +5,50 @@
 using namespace Gdiplus;
 static const CLSID pngEncoder = {0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
 
+static void inputTest(const SkinSpec& skin,bool mouse,CatPhysics& rig,CatSettings& settings) {
+    InputEngine input;
+    settings.tabletMode=2;
+    if(mouse) {
+        rig.triggerMouseClick(0,true,settings);
+        input.leftMouseDown=true;
+    } else {
+        input.activeKeys={PhysicalKey::A,PhysicalKey::L};
+        input.pressedOrder={PhysicalKey::A,PhysicalKey::L};
+        for(auto k:input.pressedOrder) rig.triggerKeyDown(k,settings);
+    }
+    for(int frame=0;frame<40;frame++)
+        rig.step(1.f/60.f,RECT{0,0,360,320},input,settings,false,false,false,false,false,true);
+    auto p=biped::poseFor(rig,skin);
+    if(mouse) {
+        assert(rig.leftPawOnMouse && rig.mousePressLeft.value>.9f);
+        assert(biped::near(p.limb[0].hand,{78,258},12));
+    } else {
+        int j=0;
+        for(auto k:input.pressedOrder) {
+            Pt key=KeyboardLayout::canvasPointForKey(k);
+            assert(biped::near(p.limb[j++].hand,{key.x,key.y},2.f));
+        }
+    }
+    assert(CatRenderer::hitTest({p.head.x,p.head.y},rig,skin)==CatHitZone::Head);
+}
+
+static void importTest() {
+    SkinLibrary lib;
+    wchar_t dir[MAX_PATH]{};
+    assert(GetFullPathNameW(L"test-data\\packs",MAX_PATH,dir,nullptr));
+    SkinLibrary::customDir()=dir;
+    std::string id1,id2,error;
+    assert(lib.importFile(L"..\\native\\Roles\\Mint.kurocat",id1,error));
+    assert(lib.importFile(L"..\\native\\Roles\\Dawn.kurocat",id2,error));
+    lib.reload();
+    assert(id1!=id2 && lib.find(id1) && lib.find(id2));
+    assert(lib.find(id1)->renderStyle==SkinRenderStyle::Ninja);
+    assert(lib.find(id2)->renderStyle==SkinRenderStyle::Pilot);
+    assert(lib.remove(id1) && !lib.find(id1) && lib.find(id2));
+    SkinLibrary::customDir().clear();
+    puts("PASS: installed two character packs, reloaded and removed independently");
+}
+
 static void renderTests() {
     // Test image lives in the runner's empty test folder, never the user profile.
     Bitmap sample(128,96,PixelFormat32bppPARGB);
@@ -17,7 +61,7 @@ static void renderTests() {
         g.DrawArc(&smile,48,44,32,24,20.f,140.f);
     }
     assert(sample.Save(L"sample.png",&pngEncoder,nullptr)==Ok);
-    assert(availableCoats()==6);
+    assert(availableCoats()==7);
     assert(companion::importPortrait(L"sample.png",L"test-data"));
     assert(availableCoats()==7);
     auto* previous=companion::portrait.get();
@@ -26,8 +70,12 @@ static void renderTests() {
     companion::portrait=companion::cropPortrait(L"test-data\\portrait.png");
     assert(companion::portrait && companion::portrait->GetWidth()==256);
 
+    importTest();
     std::set<unsigned long long> hashes;
     Bitmap sheet(4*360,3*320,PixelFormat32bppPARGB);
+    Bitmap actions(3*360,2*320,PixelFormat32bppPARGB);
+    Graphics interaction(&actions);
+    interaction.Clear(Color(255,235,240,248));
     {
         Graphics grid(&sheet);
         grid.Clear(Color(255,235,240,248));
@@ -39,16 +87,18 @@ static void renderTests() {
             assert(skin.id=="builtin:"+std::to_string(i));
             bool show=i==0 || i>=4;
             std::set<unsigned long long> poses;
-            for(int pose=0;pose<4;++pose) {
+            for(int pose=0;pose<(skin.isBiped()?6:4);++pose) {
                 CatPhysics rig;
                 rig.skinSwap.seed(skin,int(settings.eyeTheme),false);
                 if(pose==1) {
                     rig.headTilt.value=-0.16f;
                     rig.rightPaw.x.value=243; rig.rightPaw.y.value=161;
                     rig.douniRightRaise.value=1;
+                    rig.greeting.value=rig.waveAmount.value=1;
                 }
                 if(pose==2) rig.lieIntensity.value=rig.sleepiness=1;
                 if(pose==3) rig.scruffDrag.value=1;
+                if(pose>=4) inputTest(skin,pose==5,rig,settings);
                 Bitmap frame(360,320,PixelFormat32bppPARGB);
                 {
                     Graphics g(&frame);
@@ -68,12 +118,17 @@ static void renderTests() {
                     assert(hashes.insert(hash).second);
                 }
                 assert(poses.insert(hash).second);
+                if(pose>=3 && skin.isBiped())
+                    interaction.DrawImage(&frame,(pose-3)*360,i==4?0:320,360,320);
                 if(show && pose<3) grid.DrawImage(&frame,column*360,pose*320,360,320);
             }
+            if(skin.isBiped()) puts("PASS: biped A+L contacts, mouse click and hit zone");
             if(show) ++column;
             printf("PASS: %s idle, greeting, sleep, drag\n",skin.id.c_str());
         }
     }
+    interaction.Flush(FlushIntentionSync);
+    assert(actions.Save(L"Interactions.png",&pngEncoder,nullptr)==Ok);
     assert(sheet.Save(L"Characters.png",&pngEncoder,nullptr)==Ok);
 }
 int main() {

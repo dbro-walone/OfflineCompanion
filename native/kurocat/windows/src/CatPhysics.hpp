@@ -922,8 +922,11 @@ public:
     }
 
     companion::Motion companionMotion;
+    // Contact weights let different rigs keep their own rest pose and the same key locations.
+    Spring1D contactLeft, contactRight, greeting, waveAmount;
+
     void step(float rawDt, const RECT& windowRect, InputEngine& engine, const CatSettings& settings,
-              bool douniTyping = false, bool douniSkin = false, bool isClassicBuiltIn = false, bool beagleSkin = false, bool suspendCompanion = false) {
+              bool douniTyping = false, bool douniSkin = false, bool isClassicBuiltIn = false, bool beagleSkin = false, bool suspendCompanion = false, bool bipedRig = false) {
         float dt = std::min(rawDt, 1.0f / 25.0f);
         time += dt;
         engine.pollMouse(dt);
@@ -1137,7 +1140,7 @@ public:
             now - engine.lastMouseClickTime < 0.20 || dizzy > 0.1f || anger > 0.12f ||
             scruffDizzyIntensity.value > 0.1f || sleepiness > 0.15f || lie > 0.1f;
         const auto cue = companionMotion.update({now, idleSec,
-            cursor.x - (beagleSkin || douniSkin ? 248.f : SeatAnchor.x), cursor.y - 124.f,
+            cursor.x - (beagleSkin || douniSkin ? 248.f : SeatAnchor.x), cursor.y - (bipedRig ? 111.f : 124.f),
             busy, settings.petInteraction && isCurrentlyPetting_ && petHeadIntensity > 0.5f});
 
         // 3. Limb assignment (Left Paw, Right Paw, 3-Key Hind Foot!)
@@ -1437,7 +1440,19 @@ public:
         tailCurl.step(dt, 135.0f, 10.5f);
         tailAgility.step(dt, 40.0f, 10.0f);
 
-        if (cue.wave > 0 && !douniTyping && !rightPawTyping)
+        if (bipedRig) {
+            contactLeft.target = (leftPawTyping || leftPawOnMouse) && scruff < .1f ? 1.f : 0.f;
+            contactRight.target = rightPawTyping && scruff < .1f ? 1.f : 0.f;
+            greeting.target = companionMotion.action() == companion::Action::Wave ? 1.f : 0.f;
+            waveAmount.target = cue.wave;
+            contactLeft.step(dt,560,34);
+            contactRight.step(dt,560,34);
+            greeting.step(dt,145,22);
+            waveAmount.step(dt,320,25);
+        } else {
+            contactLeft = contactRight = greeting = waveAmount = Spring1D();
+        }
+        if (cue.wave > 0 && !bipedRig && !douniTyping && !rightPawTyping)
             rightPaw.setTarget({RightPawRest.x + 39 * cue.wave, RightPawRest.y - 74 * cue.wave});
         leftPaw.step(dt, 360.0f, 24.0f);
         rightPaw.step(dt, 360.0f, 24.0f);
@@ -1488,7 +1503,7 @@ public:
         // 5. 2.5D Head Turning (Yaw + Pitch) & Eye Tracking (Windows screen Y is top-down!)
         bool typingRecently = !activeKeys.empty() || (now - engine.lastKeyActivityTime < 0.65);
         bool mouseMovedRecently = (now - engine.lastMouseMoveTime < 1.2);
-        Pt eyeOrigin = { SeatAnchor.x + bodyShiftX.value, 124.0f + headOffsetY.value };
+        Pt eyeOrigin = { SeatAnchor.x + bodyShiftX.value, (bipedRig ? 111.f : 124.f) + headOffsetY.value };
 
         float winW = std::max(1.0f, (float)(windowRect.right - windowRect.left));
         float winScale = std::max(0.2f, winW / CanvasWidth);

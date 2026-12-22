@@ -1,0 +1,8 @@
+{
+  "name": "曙光 · 侦察员",
+  "formatVersion": 2,
+  "renderStyle": "pilot",
+  "palette": {"body": "#FFD295", "paws": "#FF704D", "iris": "#FFDB75"},
+  "shape": {"headScale": 0.92, "armLength": 1.08, "bodyWidth": 1.08},
+  "partTextures": {}
+}

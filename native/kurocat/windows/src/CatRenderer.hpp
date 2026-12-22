@@ -10,16 +10,17 @@
 #include <unordered_map>
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <cstddef>
 #include <memory>
 #include <string>
 #include "CatPhysics.hpp"
-#include "CompanionFaces.hpp"
 #include "../../shared/CoatPatterns.hpp"
 #include "../../shared/SkinSpec.hpp"
 #include "../../shared/Rig.hpp"
 #include "../../shared/PartTextureWarp.hpp"
 #include "../../shared/GamepadTail.hpp"
+#include "BipedRenderer.hpp"
 #include "../../shared/KeyboardSkinSpec.hpp"
 #include "../../shared/BeagleAtlas.hpp"
 #include "../../shared/AssetDrop.hpp"
@@ -89,10 +90,11 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
         for (auto& m : tailRings(0xA5, 0x75, 0x43)) o.marks.push_back(m);
 
         auto& ninja = v[int(CatCoatTheme::Ninja)];
-        ninja = k;
+        ninja.builtIn = true;
+        ninja.renderStyle = SkinRenderStyle::Ninja;
         ninja.id = "builtin:4"; ninja.name = "星夜忍者";
-        ninja.palette.body = ninja.palette.legs = c8(35,44,70);
-        ninja.palette.paws = c8(19,24,43);
+        ninja.palette.body = ninja.palette.legs = c8(55,70,105);
+        ninja.palette.paws = c8(236,55,78);
         ninja.palette.tail = c8(208,46,73);
         ninja.palette.crease = c8(103,117,158);
         auto& dog = v[int(CatCoatTheme::Beagle)];
@@ -101,9 +103,10 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
         dog.renderStyle = SkinRenderStyle::Beagle;
         dog.typingStyle = SkinTypingStyle::Douni;
         auto& me = v[int(CatCoatTheme::Portrait)];
-        me = k;
-        me.id = "builtin:6"; me.name = "我的卡通头像";
-        me.palette.legs = me.palette.body = c8(42,66,95);
+        me.builtIn = true;
+        me.renderStyle = SkinRenderStyle::Pilot;
+        me.id = "builtin:6"; me.name = "星航员";
+        me.palette.legs = me.palette.body = c8(244,248,255);
         me.palette.paws = me.palette.tail = c8(78,186,185);
         for (SkinSpec& b : v) b.idleLegsTinted = false;
         return v;
@@ -315,6 +318,10 @@ public:
     }
 
     static Pt headPosition(const CatPhysics& physics, const SkinSpec& skin) {
+        if (skin.isBiped()) {
+            auto center=biped::poseFor(physics,skin).head;
+            return {center.x,center.y};
+        }
         float breath = physics.breathingOffset();
         float scruff = std::clamp(physics.scruffDrag.value, 0.0f, 1.0f);
         return {
@@ -324,6 +331,10 @@ public:
     }
 
     static CatHitZone hitTest(Pt p, const CatPhysics& physics, const SkinSpec& skin) {
+        if (skin.isBiped()) {
+            int area=hitTestPluginHoverZone(p,physics,skin);
+            return area==1 ? CatHitZone::Head : (area ? CatHitZone::Body : CatHitZone::None);
+        }
         if (skin.renderStyle == SkinRenderStyle::Douni || skin.renderStyle == SkinRenderStyle::Beagle) {
             float loaf = std::clamp(physics.douniLoafBlend.value, 0.0f, 1.0f);
             float loafS = loaf * loaf * (3.0f - 2.0f * loaf);
@@ -382,6 +393,7 @@ public:
     /// Separates the keyboard/mouse deck from the cat torso so hover-transparent(includeKeyboard=false)
     /// only fades on actual cat head/body hover.
     static int hitTestPluginHoverZone(Pt p, const CatPhysics& physics, const SkinSpec& skin) {
+        if (skin.isBiped()) return biped::hit(biped::poseFor(physics,skin),{p.x,p.y});
         if (skin.renderStyle == SkinRenderStyle::Douni || skin.renderStyle == SkinRenderStyle::Beagle) {
             float loaf = std::clamp(physics.douniLoafBlend.value, 0.0f, 1.0f);
             float loafS = loaf * loaf * (3.0f - 2.0f * loaf);
@@ -513,7 +525,7 @@ public:
 
         // Universal Scruff-Lifted Drag Pose (ALL non-Douni cat skins keep their own authentic KuroCat face/head/ears/markings in front,
         // with scruff-lifted arched neck/back, 4 dangling swinging paws, carried peripherals, and limp drooping tail!)
-        if (scruff > 0.005f) {
+        if (!skin.isBiped() && scruff > 0.005f) {
             drawNativeScruffDragCat(g, physics, skin, settings.eyeTheme, kbSkin, settings.keyboardTheme,
                                     settings.showKeyLegends, settings.showsKeyboardMarquee(), settings.overrideSkinIris, scruff,
                                     settings.flipHorizontal);
@@ -527,6 +539,12 @@ public:
             return;
         }
 
+        std::optional<biped::Painter> person;
+        if (skin.isBiped()) {
+            auto iris = skin.palette.iris.set && !settings.overrideSkinIris ? col(skin.palette.iris) : eyePrimary(settings.eyeTheme);
+            person.emplace(g,physics,skin,&partTextureBitmap,iris.GetValue());
+            person->body();
+        }
         // 1. Mini White Mouse OR Graphics Tablet (when drawing tablet/stylus is connected!)
         const bool holdingGamepad = skin.supportsGamepad() && physics.holdsGamepad();
         if (!holdingGamepad) {
@@ -542,7 +560,16 @@ public:
         }
 
         const skinswap::Tracker& swap = physics.skinSwap;
-        if (swap.active() && !physics.holdsGamepad()) {
+        if (person) {
+            float x = CatPhysics::SeatAnchor.x + physics.bodyShiftX.value;
+            if (holdingGamepad) drawGamepad(g,x,physics,whiteOutlineEnabled());
+            person->front();
+            if (holdingGamepad && settings.showKeyBadges) drawGamepadBadges(g,x,physics,settings.flipHorizontal);
+            if (!holdingGamepad && physics.isTabletActive && physics.leftPawOnMouse && scruff <= .25f && dizzy <= .35f && lie <= .45f)
+                drawHeldStylus(g,physics,settings.keyboardTheme,settings.eyeTheme);
+            if (!physics.floatingKeycaps.empty()) drawFloatingKeycaps(g,physics,settings.flipHorizontal);
+            drawSparkles(g,physics,settings.eyeTheme,settings.flipHorizontal);
+        } else if (swap.active() && !physics.holdsGamepad()) {
             drawSkinSwap(g, physics, settings, *swap.fromSkin(), skin, skinswap::poseAt(swap.elapsed()));
         } else {
             drawStandardCatAndEffects(g, physics, settings, skin, true);
@@ -2290,7 +2317,6 @@ private:
     // MARK: - 3D-Projected Ears
 
     static void drawEarsLayer(Gdiplus::Graphics& g, Pt center, const CatPhysics& physics, const SkinSpec& skin, bool outlineOnly = false) {
-        if (skin.id == "builtin:4" || skin.id == "builtin:6") return;
         using namespace Gdiplus;
         GraphicsState st = g.Save();
         g.TranslateTransform(center.x, center.y);
@@ -3222,14 +3248,6 @@ private:
             return;
         }
 
-        if (skin.id == "builtin:6" && companion::portrait) {
-            companion::drawPortrait(g, physics);
-            g.Restore(st);
-            return;
-        }
-        if (skin.id == "builtin:4") {
-            companion::drawHood(g, physics, projectHead3D(0.f,-2.f,27.5f,yawRad,pitchRad));
-        }
         drawEye3D(g, true, yawRad, pitchRad, physics, eyeTheme, skin, scruffStartle, scruffWide, overrideSkinIris);
         drawEye3D(g, false, yawRad, pitchRad, physics, eyeTheme, skin, scruffStartle, scruffWide, overrideSkinIris);
         if (!skin.partTextureOptions.hideDefaultNose && skin.palette.nose.set) {
@@ -3254,12 +3272,12 @@ private:
             g.DrawPath(&mpen, &mp);
         }
         if (isPatternedBuiltIn(skin)) drawPatternedMuzzle(g, yawRad, pitchRad);
-        if (skin.id != "builtin:4" && physics.yawnAmount > 0.03f) {
+        if (physics.yawnAmount > 0.03f) {
             float yawn = std::clamp(physics.yawnAmount, 0.0f, 1.0f);
             Pt mouthCenter = projectHead3D(0.0f, 16.2f + yawn * 2.2f, 30.2f, yawRad, pitchRad);
             drawYawnMouth(g, mouthCenter, yawn, skin);
         }
-        if (skin.id != "builtin:4") drawWhiskers3D(g, yawRad, pitchRad, physics, skin);
+        drawWhiskers3D(g, yawRad, pitchRad, physics, skin);
 
         float anger = std::clamp(physics.angerIntensity.value, 0.0f, 1.0f);
         if (anger > 0.25f) {

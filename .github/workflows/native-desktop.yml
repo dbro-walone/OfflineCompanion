@@ -53,6 +53,8 @@ jobs:
           Copy-Item native/kurocat/LICENSE dist/LICENSE-KuroCat.txt
           Copy-Item native/README.md dist/
           Copy-Item render-test/Characters.png dist/
+          Copy-Item render-test/Interactions.png dist/
+          Copy-Item native/Roles dist/Roles -Recurse
           if (!(Test-Path dist/Characters.png) -or !(Select-String -Quiet -Path dist/README.md -Pattern "^# OfflineCompanion Native")) { throw "Missing preview or usage guide" }
           $hash = (Get-FileHash dist/OfflineCompanionNative.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  OfflineCompanionNative.exe" | Set-Content dist/SHA256SUMS.txt -Encoding ascii

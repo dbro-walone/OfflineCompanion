@@ -30,7 +30,7 @@ enum class SkinSpace : int { Head = 0, Skull, Body, Tail, LeftEar, RightEar, Lef
 enum class SkinBuild : int { Standard = 0, Sleek };
 enum class SkinHeadSurface : int { Dome = 0, Plane };
 enum class SkinAnchorPoint : int { HeadTop = 0, Face, Neck, TailTip };
-enum class SkinRenderStyle : int { Standard = 0, Douni, Dazed, Beagle };
+enum class SkinRenderStyle : int { Standard = 0, Douni, Dazed, Beagle, Ninja, Pilot };
 enum class SkinTypingStyle : int { Standard = 0, Douni };
 
 struct SkinPoint { float x = 0, y = 0; };
@@ -123,6 +123,9 @@ struct SkinSpec {
     SkinPartTextureOptions partTextureOptions;
     std::vector<uint8_t> preview;
 
+    bool isBiped() const {
+        return renderStyle == SkinRenderStyle::Ninja || renderStyle == SkinRenderStyle::Pilot;
+    }
     bool supportsGamepad() const {
         return renderStyle != SkinRenderStyle::Douni && renderStyle != SkinRenderStyle::Beagle;
     }
@@ -617,12 +620,14 @@ inline bool SkinSpec::parse(const std::string& bytes, SkinSpec& out, std::string
         s.idleLegsTinted = il->s == "legs";
     }
     if (const Value* rs = root.get("renderStyle"); rs && rs->type == Value::JString) {
-        if (rs->s == "douni") s.renderStyle = SkinRenderStyle::Douni;
+        if (rs->s == "ninja") s.renderStyle = SkinRenderStyle::Ninja;
+        else if (rs->s == "pilot") s.renderStyle = SkinRenderStyle::Pilot;
+        else if (rs->s == "douni") s.renderStyle = SkinRenderStyle::Douni;
         else if (rs->s == "dazed") s.renderStyle = SkinRenderStyle::Dazed;
         else if (rs->s == "beagle") s.renderStyle = SkinRenderStyle::Beagle;
     }
     if (const Value* ts = root.get("typingStyle"); ts && ts->type == Value::JString) {
-        if (ts->s == "douni") s.typingStyle = SkinTypingStyle::Douni;
+        if (!s.isBiped() && ts->s == "douni") s.typingStyle = SkinTypingStyle::Douni;
     }
 
     // Regions (pen-tool curve areas)
@@ -751,7 +756,8 @@ inline bool SkinSpec::parse(const std::string& bytes, SkinSpec& out, std::string
         if (pts->type != Value::JObject) { error = kuro_i18n::tr("partTextures 必须是对象", "partTextures must be an object", "partTextures должно быть объектом"); return false; }
         static const char* ptKeys[] = {
             "head", "body", "leftEar", "rightEar", "leftArm", "rightArm", "hindLeg", "tail",
-            "leftIris", "rightIris", "leftHindPaw", "rightHindPaw"
+            "leftIris", "rightIris", "leftHindPaw", "rightHindPaw",
+            "helmet", "sleep", "happy", "blink", "jacket", "upperArm", "forearm", "glove", "trouser", "boot"
         };
         for (const char* k : ptKeys) {
             const Value* pv = pts->get(k);
