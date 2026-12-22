@@ -38,13 +38,21 @@ jobs:
           if errorlevel 1 exit /b 1
           pwsh -NoProfile -File native\smoke-windows.ps1
           if errorlevel 1 exit /b 1
+          mkdir render-test
+          pushd render-test
+          cl /nologo /std:c++17 /Od /MT /EHsc /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0601 /DWINVER=0x0601 ..\native\kurocat\tests\windows-characters\render.cpp ..\native\kurocat\windows\src\Smtc.cpp /Fe:render.exe /link /SUBSYSTEM:CONSOLE oleaut32.lib
+          if errorlevel 1 exit /b 1
+          render.exe
+          if errorlevel 1 exit /b 1
+          popd
       - name: Package executable, notices and checksum
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist | Out-Null
           Copy-Item native/kurocat/windows/OfflineCompanionNative.exe dist/
           Copy-Item native/kurocat/LICENSE dist/LICENSE-KuroCat.txt
-          Copy-Item native/README.md dist/README.md
+          Copy-Item native/README.md dist/
+          Copy-Item render-test/Characters.png dist/README.md
           $hash = (Get-FileHash dist/OfflineCompanionNative.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  OfflineCompanionNative.exe" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
           Get-Content dist/SHA256SUMS.txt

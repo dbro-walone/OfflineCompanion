@@ -1,0 +1,89 @@
+// Exercise the production GDI+ renderer without running the input/message loop.
+#include "../../windows/src/main.cpp"
+#include <cassert>
+#include <set>
+using namespace Gdiplus;
+static const CLSID pngEncoder = {0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
+
+static void renderTests() {
+    // Test image lives in the runner's empty test folder, never the user profile.
+    Bitmap sample(128,96,PixelFormat32bppPARGB);
+    {
+        Graphics g(&sample);
+        g.Clear(Color(255,240,190,90));
+        SolidBrush eyes(Color(255,24,32,48));
+        for (int x : {40,76}) g.FillEllipse(&eyes,x,35,12,20);
+        Pen smile(Color(255,24,32,48),4.f);
+        g.DrawArc(&smile,48,44,32,24,20.f,140.f);
+    }
+    assert(sample.Save(L"sample.png",&pngEncoder,nullptr)==Ok);
+    assert(availableCoats()==6);
+    assert(companion::importPortrait(L"sample.png",L"test-data"));
+    assert(availableCoats()==7);
+    auto* previous=companion::portrait.get();
+    assert(!companion::importPortrait(L"missing.png",L"test-data"));
+    assert(companion::portrait.get()==previous);
+    companion::portrait=companion::cropPortrait(L"test-data\\portrait.png");
+    assert(companion::portrait && companion::portrait->GetWidth()==256);
+
+    std::set<unsigned long long> hashes;
+    Bitmap sheet(4*360,3*320,PixelFormat32bppPARGB);
+    {
+        Graphics grid(&sheet);
+        grid.Clear(Color(255,235,240,248));
+        int column=0;
+        for(int i=0;i<availableCoats();++i) {
+            CatSettings settings;
+            selectCharacter(settings,CatCoatTheme(i));
+            const auto& skin=builtInSkin(settings.coatTheme);
+            assert(skin.id=="builtin:"+std::to_string(i));
+            bool show=i==0 || i>=4;
+            std::set<unsigned long long> poses;
+            for(int pose=0;pose<4;++pose) {
+                CatPhysics rig;
+                rig.skinSwap.seed(skin,int(settings.eyeTheme),false);
+                if(pose==1) {
+                    rig.headTilt.value=-0.16f;
+                    rig.rightPaw.x.value=243; rig.rightPaw.y.value=161;
+                    rig.douniRightRaise.value=1;
+                }
+                if(pose==2) rig.lieIntensity.value=rig.sleepiness=1;
+                if(pose==3) rig.scruffDrag.value=1;
+                Bitmap frame(360,320,PixelFormat32bppPARGB);
+                {
+                    Graphics g(&frame);
+                    g.Clear(Color(0,0,0,0));
+                    CatRenderer::draw(g,rig,settings,skin);
+                }
+                int drawn=0;
+                unsigned long long hash=0;
+                for(int y=10;y<310;y+=3) for(int x=10;x<350;x+=3) {
+                    Color pixel;
+                    assert(frame.GetPixel(x,y,&pixel)==Ok);
+                    if(pixel.GetA()>128 && y<165) ++drawn;
+                    hash=hash*131+pixel.GetValue();
+                }
+                if(pose==0) {
+                    assert(drawn>200);
+                    assert(hashes.insert(hash).second);
+                }
+                assert(poses.insert(hash).second);
+                if(show && pose<3) grid.DrawImage(&frame,column*360,pose*320,360,320);
+            }
+            if(show) ++column;
+            printf("PASS: %s idle, greeting, sleep, drag\n",skin.id.c_str());
+        }
+    }
+    assert(sheet.Save(L"Characters.png",&pngEncoder,nullptr)==Ok);
+}
+int main() {
+    SetErrorMode(SEM_NOGPFAULTERRORBOX);
+    _set_abort_behavior(0,_WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    GdiplusStartupInput input;
+    ULONG_PTR token=0;
+    if(GdiplusStartup(&token,&input,nullptr)!=Ok) return 1;
+    renderTests();
+    companion::portrait.reset();
+    CatRenderer::cleanupGdiplusCaches();
+    GdiplusShutdown(token);
+}
