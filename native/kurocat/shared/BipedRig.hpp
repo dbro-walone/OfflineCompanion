@@ -70,14 +70,14 @@ inline Pose solve(const Input& q) {
     }
     return p;
 }
-inline bool near(V a,V b,float r) { return std::hypot(a.x-b.x,a.y-b.y)<=r; }
+inline bool withinRadius(V a,V b,float r) { return std::hypot(a.x-b.x,a.y-b.y)<=r; }
 inline bool onLink(V v,V a,V b,float r) {
     float x=b.x-a.x,y=b.y-a.y;
-    return near(v,mix(a,b,unit(((v.x-a.x)*x+(v.y-a.y)*y)/std::max(.01f,x*x+y*y))),r);
+    return withinRadius(v,mix(a,b,unit(((v.x-a.x)*x+(v.y-a.y)*y)/std::max(.01f,x*x+y*y))),r);
 }
 inline int hit(const Pose& p,V v) {
-    if(near(v,p.head,p.radius)) return 1;
-    if(near(v,p.chest,42)) return 2;
+    if(withinRadius(v,p.head,p.radius)) return 1;
+    if(withinRadius(v,p.chest,42)) return 2;
     for(const auto& a:p.limb)
         if(onLink(v,a.shoulder,a.elbow,13)||onLink(v,a.elbow,a.hand,14)||
            onLink(v,a.hip,a.knee,15)||onLink(v,a.knee,a.foot,16)) return 2;

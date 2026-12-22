@@ -8,7 +8,7 @@ int main() {
         q.contact[0]={78,258}; q.contact[1]={278,248};
         q.weight[0]=q.weight[1]=1;
         auto p=solve(q);
-        for(int k:{0,1}) assert(near(p.limb[k].hand,q.contact[k],.01f));
+        for(int k:{0,1}) assert(withinRadius(p.limb[k].hand,q.contact[k],.01f));
         assert(hit(p,p.head)==1 && hit(p,p.chest)==2 && hit(p,{0,0})==0);
         q.weight[0]=q.weight[1]=0;
         q.wave=q.greet=1;

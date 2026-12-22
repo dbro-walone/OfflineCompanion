@@ -21,12 +21,12 @@ static void inputTest(const SkinSpec& skin,bool mouse,CatPhysics& rig,CatSetting
     auto p=biped::poseFor(rig,skin);
     if(mouse) {
         assert(rig.leftPawOnMouse && rig.mousePressLeft.value>.9f);
-        assert(biped::near(p.limb[0].hand,{78,258},12));
+        assert(biped::withinRadius(p.limb[0].hand,{78,258},12));
     } else {
         int j=0;
         for(auto k:input.pressedOrder) {
             Pt key=KeyboardLayout::canvasPointForKey(k);
-            assert(biped::near(p.limb[j++].hand,{key.x,key.y},2.f));
+            assert(biped::withinRadius(p.limb[j++].hand,{key.x,key.y},2.f));
         }
     }
     assert(CatRenderer::hitTest({p.head.x,p.head.y},rig,skin)==CatHitZone::Head);
