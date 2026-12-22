@@ -56,7 +56,8 @@ static void expressiveTest() {
     SkinSpec skin;
     skin.id="fixture";
     skin.renderStyle=SkinRenderStyle::Pilot;
-    for(auto key:{"helmet","happy","sleep","glance","cap","sip","cup","wavePalm","glove","jacket"}) {
+    for(auto key:{"helmet","happy","sleep","glance","cap","sip","cup","wavePalm","glove","jacket",
+                  "smile","blink","focus","press","turn","purse","grip"}) {
         auto& t=skin.partTextures[key];
         t.key=key;
         t.png.assign(png.begin(),png.end());
@@ -64,19 +65,26 @@ static void expressiveTest() {
         t.pixelHeight=96;
     }
     CatSettings settings;
-    for(int i=0;i<7;i++) {
+    for(int i=0;i<11;i++) {
         CatPhysics rig;
         rig.skinSwap.seed(skin);
-        if(i==0) rig.characterCues.gaze=-1;
-        if(i==1) rig.characterCues.curious=true;
+        assert(!characterAnimating(rig,skin));
+        if(i==0) rig.characterCues.look=rig.characterCues.gaze=-1;
+        if(i==1) { rig.characterCues.curious=true; rig.characterCues.capBlend=1; }
         if(i==2) rig.greeting.value=rig.waveAmount.value=1;
         if(i==3) rig.characterCues.drink=1;
         if(i==4) rig.sleepiness=rig.lieIntensity.value=1;
-        if(i>=5) {
+        if(i==5 || i==6) {
             rig.characterCues.drink=1;
             inputTest(skin,i==6,rig,settings);
-            assert(rig.characterCues.drink==0);
+            // These frames use a real clock without a sleep. Check the resolved pose.
+            assert(biped::poseFor(rig,skin).sip<.01f);
         }
+        if(i==7) rig.characterCues.drink=.5f;
+        if(i==8) rig.petHeadIntensity=.20f;
+        if(i==9) rig.passwordFieldFocused=true;
+        if(i==10) rig.characterCues.drink=.61f;
+        if(i==3 || i==7) assert(characterAnimating(rig,skin));
         Bitmap frame(360,320,PixelFormat32bppPARGB);
         Graphics graphics(&frame);
         CatRenderer::draw(graphics,rig,settings,skin);
@@ -85,8 +93,17 @@ static void expressiveTest() {
             assert(biped::poseFor(rig,skin).sip==0);
         }
     }
-    for(auto key:{"glance","cap","happy","sip","cup","wavePalm","sleep","glove","jacket"})
+    for(auto key:{"glance","cap","happy","sip","wavePalm","sleep","glove","jacket",
+                  "smile","blink","focus","press","turn","purse","grip"})
         assert(!skin.partTexture(key)->premulRGBA.empty());
+    skin.partTextures.erase("grip");
+    CatPhysics legacy;
+    legacy.skinSwap.seed(skin);
+    legacy.characterCues.drink=1;
+    Bitmap frame(360,320,PixelFormat32bppPARGB);
+    Graphics graphics(&frame);
+    CatRenderer::draw(graphics,legacy,settings,skin);
+    assert(!skin.partTexture("cup")->premulRGBA.empty());
     puts("PASS: expressive layers, action cancellation, native keyboard and mouse contacts");
 }
 

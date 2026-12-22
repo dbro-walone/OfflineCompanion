@@ -669,6 +669,7 @@ public:
 
         (void)activeKeys;
 
+        characterCues.strike(prefersViewerLeftPaw(key) ? 0 : 1);
         if (prefersViewerLeftPaw(key)) {
             recentLeftKey_ = vk;
             recentLeftTime_ = now;
@@ -1147,6 +1148,7 @@ public:
             busy, settings.petInteraction && isCurrentlyPetting_ && petHeadIntensity > 0.5f});
 
         if (bipedRig) {
+            characterCues.advance(dt, now, companionMotion.action() == companion::Action::Wave);
             characterCues.update(now, std::min(idleSec, now - engine.lastMouseClickTime),
                 std::hypot(cursor.x - SeatAnchor.x, cursor.y - 111.f), eyeGaze.point().x,
                 busy || companionMotion.active() || petHeadIntensity > .15f);
@@ -1454,6 +1456,15 @@ public:
         if (bipedRig) {
             contactLeft.target = (leftPawTyping || leftPawOnMouse) && scruff < .1f ? 1.f : 0.f;
             contactRight.target = rightPawTyping && scruff < .1f ? 1.f : 0.f;
+            if(holdsGamepad() || passwordFieldFocused || scruff>.1f || pluginPrivacyCover) {
+                characterCues.hover[0]=characterCues.hover[1]={};
+            } else {
+                const float click=leftPawOnMouse ? 3*std::max({mousePressLeft.value,mousePressRight.value,mousePressMiddle.value}) : 0.f;
+                characterCues.hover[0].step(dt,contactLeft.target>0,leftPawOnMouse,
+                    leftPaw.x.target,leftPaw.y.target+click,rightPawTyping);
+                characterCues.hover[1].step(dt,contactRight.target>0,false,
+                    rightPaw.x.target,rightPaw.y.target,leftPawTyping);
+            }
             greeting.target = companionMotion.action() == companion::Action::Wave ? 1.f : 0.f;
             waveAmount.target = cue.wave;
             contactLeft.step(dt,560,34);

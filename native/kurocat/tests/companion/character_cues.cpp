@@ -10,6 +10,9 @@ int main() {
     assert(c.gaze==-1 && !c.curious);
     c.update(2,0,80,-.24f,false);
     assert(c.gaze==-1 && c.curious);
+    assert(c.capBlend>.99f && c.look<-.99f);
+    c.update(2.01,0,80,.4f,true);
+    assert(!c.curious && c.capBlend>0 && c.capBlend<1 && c.look>-.99f && c.look<0);
     c.update(4,0,80,.05f,false);
     assert(c.gaze==0 && !c.curious);
     c.update(6,6,160,.6f,false);
@@ -25,11 +28,21 @@ int main() {
         auto p=solve(q);
         assert(p.sip>=0 && p.sip<=1);
         if(idle<=18 || idle>=22) assert(p.sip==0);
-        if(idle>=19 && idle<=21) {
-            assert(p.sip==1 && withinRadius(p.straw,{p.cup.x+8,p.cup.y-35},.01f));
+        if(p.sip>0) {
+            assert(withinRadius(p.straw,{p.cup.x+11,p.cup.y-36},.01f));
             assert(withinRadius(p.limb[0].hand,p.cup,11));
         }
+        if(idle>=19 && idle<=21) {
+            float ca=std::cos(p.angle),sa=std::sin(p.angle);
+            V mouth={p.head.x+2*p.radius*(-.24f*ca-.335f*sa),
+                     p.head.y+2*p.radius*(.335f*ca-.24f*sa)};
+            assert(p.sip==1 && withinRadius(p.straw,mouth,.01f));
+        }
     }
+    c.update(24,19,130,0,false);
+    assert(c.drink==1);
+    c.update(24.016,0,130,0,true);
+    assert(c.drink<1 && c.drink>0);
     c.update(25,19,130,0,true);
     assert(!c.curious && c.drink==0);
     q.drink=1;
@@ -47,9 +60,82 @@ int main() {
     assert(solve(q).limb[0].hand.y<140);
     q.grounded=false;
     assert(solve(q).limb[1].hand.y<140);
+    // The shipped v1 sprite includes a visible length of straw.
+    q.grounded=true; q.drink=1; q.greet=0; q.strawOnFace=true;
+    auto legacy=solve(q);
+    assert(withinRadius(legacy.straw,{legacy.cup.x+8,legacy.cup.y-35},.01f));
+    q=Input{};
+    q.grounded=true;
+    q.greet=1;
+    CharacterCues wave;
+    Pose last;
+    float high=-10,low=10;
+    for(int frame=0;frame<=105;++frame) {
+        double now=frame/60.;
+        wave.advance(1.f/60,now,true);
+        q.time=float(now);
+        q.wavePhase=wave.wavePhase;
+        auto w=solve(q);
+        if(frame==0 || frame==105) assert(w.palm==0);
+        if(frame>0) {
+            assert(withinRadius(w.limb[0].hand,last.limb[0].hand,6));
+            assert(withinRadius(w.limb[0].elbow,last.limb[0].elbow,5));
+            assert(std::abs(w.wrist-last.wrist)<.1f);
+        }
+        if(frame==50) assert(w.palm==1);
+        high=std::max(high,w.wrist); low=std::min(low,w.wrist);
+        last=w;
+    }
+    assert(high-low>.7f);
+    CharacterCues full,half;
+    full.strike(0); half.strike(0);
+    float peak=0, trough=0;
+    for(int i=0;i<30;++i) {
+        full.advance(1.f/60,0,false);
+        half.advance(1.f/120,0,false); half.advance(1.f/120,0,false);
+        assert(std::abs(full.stroke[0]-half.stroke[0])<.002f);
+        peak=std::max(peak,full.stroke[0]); trough=std::min(trough,full.stroke[0]);
+        assert(full.stroke[1]==0);
+    }
+    assert(peak>4 && peak<7 && trough<-.7f && std::abs(full.stroke[0])<.01f);
+    for(int frame=0;frame<120;++frame) {
+        if(frame%4==0) full.strike(1);
+        full.advance(1.f/60,0,false);
+        assert(std::abs(full.stroke[1])<10);
+    }
+    // The other hand keeps typing for a beat. Hover above the last key
+    // without snapping back to the body when the first key is released.
+    q=Input{};
+    q.grounded=true;
+    const float dt=1.f/60;
+    auto& hand=q.hover[0];
+    for(int i=0;i<12;++i) hand.step(dt,true,false,145,259);
+    assert(withinRadius(solve(q).limb[0].hand,{145,259},.01f));
+    for(int i=0;i<30;++i) hand.step(dt,false,false,0,0,true);
+    for(int i=0;i<15;++i) hand.step(dt,false,false,0,0);
+    assert(withinRadius(solve(q).limb[0].hand,{145,251},.01f));
+    V prev=solve(q).limb[0].hand;
+    for(int i=0;i<18;++i) {
+        hand.step(dt,true,false,162,257);
+        auto v=solve(q).limb[0].hand;
+        assert(withinRadius(prev,v,7));
+        prev=v;
+    }
+    assert(withinRadius(prev,{162,257},.01f));
+    for(int i=0;i<40;++i) {
+        hand.step(dt,false,false,0,0);
+        auto v=solve(q).limb[0].hand;
+        assert(withinRadius(prev,v,9));
+        prev=v;
+    }
+    assert(!hand.valid && solve(q).press[0]==0);
+    for(int i=0;i<20;++i) hand.step(dt,true,true,78,258);
+    assert(hand.mouse && withinRadius(solve(q).limb[0].hand,{78,258},.01f));
+    q.grounded=false;
+    assert(solve(q).press[0]==0 && solve(q).limb[0].hand.y<210);
     SkinSpec s;
     std::string error;
-    for(auto key:{"glance","cap","sip","cup","wavePalm"}) {
+    for(auto key:{"glance","cap","sip","cup","wavePalm","smile","focus","turn","purse","press","grip"}) {
         std::string json=std::string(R"({"name":"test","formatVersion":2,"renderStyle":"pilot","palette":{"body":"#285679","paws":"#f2b635","iris":"#493024"},"partTextures":{")")+key+R"(":"not_png"}})";
         assert(!SkinSpec::parse(json,s,error) && error.find(key)!=std::string::npos);
     }

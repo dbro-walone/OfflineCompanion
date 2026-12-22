@@ -5234,6 +5234,21 @@ bool physicsLooksSane(const CatPhysics& p) {
     return true;
 }
 
+// The general pose cache has no fields for the wrist, prop, or facial layers.
+// Wake the active timer only while a visible character transition is in flight.
+static bool characterAnimating(const CatPhysics& ph, const SkinSpec& skin) {
+    if (!skin.isBiped()) return false;
+    const auto& c = ph.characterCues;
+    if (c.drink > 0 && skin.hasPartTexture("sip") && skin.hasPartTexture("cup")) return true;
+    if (!skin.hasPartTexture("wavePalm")) return false;
+    return ph.greeting.value > .001f || ph.blinkProgress() > .001f ||
+           (ph.sleepiness > .22f && ph.sleepiness < .6f) ||
+           (ph.lieIntensity.value > .001f && ph.lieIntensity.value < .999f) ||
+           (c.capBlend > .001f && c.capBlend < .999f) ||
+           std::abs(c.look - float(c.gaze)) > .001f ||
+           c.hover[0].valid || c.hover[1].valid;
+}
+
 void tickAndRender(AppState& app) {
     if (!app.isVisible || app.hiddenByFullscreen || !app.hwnd || IsIconic(app.hwnd)) { app.keySound.silencePurr(); return; }
 
@@ -5487,7 +5502,8 @@ void tickAndRender(AppState& app) {
         || std::fabs(app.physics.scruffTailSwing.value) > 0.005f
         || app.physics.scruffDizzyIntensity.value > 0.01f;
 
-    if (!app.forceRedraw && !dragAnimating && curPose == app.lastRenderedPose) {
+    if (!app.forceRedraw && !dragAnimating && curPose == app.lastRenderedPose &&
+        !characterAnimating(app.physics, curSkin)) {
         return;
     }
     app.lastRenderedPose = curPose;
@@ -5600,6 +5616,7 @@ double desiredFrameInterval(const AppState& app, double now) {
                   app.physics.petHeadIntensity > 0.05f ||
                   app.physics.petBodyIntensity > 0.05f ||
                   app.physics.companionMotion.active() || app.physics.isSkinSwapping() ||
+                  characterAnimating(app.physics, activeSkin(app)) ||
                   app.pluginRuntime.hasActiveAnimation() ||
                   app.dropHoverState.active;
     if (active) return FRAME_INTERVAL; // 60 Hz when active

@@ -8,7 +8,13 @@ inline Pose poseFor(const CatPhysics& ph, const SkinSpec& skin) {
     q.ninja=skin.renderStyle==SkinRenderStyle::Ninja;
     const bool canDrink=skin.hasPartTexture("sip") && skin.hasPartTexture("cup");
     q.grounded=!q.ninja && (skin.hasPartTexture("wavePalm") || canDrink);
-    if(canDrink)
+    q.strawOnFace=!skin.hasPartTexture("grip");
+    q.wavePhase=ph.characterCues.wavePhase;
+    for(int k=0;k<2;k++) {
+        q.stroke[k]=ph.characterCues.stroke[k];
+        q.hover[k]=ph.characterCues.hover[k];
+    }
+    if(canDrink && !ph.passwordFieldFocused && !ph.pluginPrivacyCover)
         q.drink=ph.characterCues.drink;
     q.time=ph.time;
     q.shift=ph.bodyShiftX.value;
@@ -79,10 +85,20 @@ class Painter {
         poly(c,{{x,y-r},{x+r*.25f,y-r*.25f},{x+r,y},{x+r*.25f,y+r*.25f},
                 {x,y+r},{x-r*.25f,y+r*.25f},{x-r,y},{x-r*.25f,y-r*.25f}});
     }
-    bool layer(const char* key,float w,float h) {
+    bool layer(const char* key,float w,float h,float alpha=1) {
         if(auto* tex=skin.partTexture(key)) {
             if(auto* bitmap=decode(*tex)) {
-                g.DrawImage(bitmap,-w/2,-h/2,w,h);
+                if(alpha>=.999f) g.DrawImage(bitmap,-w/2,-h/2,w,h);
+                else if(alpha>.001f) {
+                    // Fade decoded layers directly, without allocating a per-frame bitmap.
+                    Gdiplus::ColorMatrix cm={};
+                    cm.m[0][0]=cm.m[1][1]=cm.m[2][2]=cm.m[4][4]=1.f;
+                    cm.m[3][3]=alpha;
+                    Gdiplus::ImageAttributes attrs;
+                    attrs.SetColorMatrix(&cm,Gdiplus::ColorMatrixFlagsDefault,Gdiplus::ColorAdjustTypeBitmap);
+                    g.DrawImage(bitmap,Gdiplus::RectF(-w/2,-h/2,w,h),0.f,0.f,
+                                float(bitmap->GetWidth()),float(bitmap->GetHeight()),Gdiplus::UnitPixel,&attrs);
+                }
                 return true;
             }
         }
@@ -116,25 +132,33 @@ class Painter {
         }
         g.Restore(st);
     }
+    float press(int s) const {
+        if(ninja || ph.holdsGamepad() || !skin.hasPartTexture("press")) return 0;
+        return pose.press[s<0 ? 0 : 1];
+    }
     void sleeve(const Limb& a,int s) {
         const bool slim=ninja || skin.hasPartTexture("wavePalm");
+        V cuff=a.hand;
+        cuff.y-=14*press(s);
+        if(s<0 && skin.hasPartTexture("grip")) cuff.x-=9*pose.sip;
         link(a.shoulder,a.elbow,slim?17:21,cloth,"upperArm",s<0);
-        link(a.elbow,a.hand,slim?15:18,ninja?shadow:cloth,"forearm",s<0);
+        link(a.elbow,cuff,slim?15:18,ninja?shadow:cloth,"forearm",s<0);
     }
     void hand(const Limb& a,int s) {
         const auto st=g.Save();
         g.TranslateTransform(a.hand.x,a.hand.y);
+        const float open=!ninja && s<0 && skin.hasPartTexture("wavePalm") ? smooth((pose.palm-.28f)/.44f) : 0;
+        const float typing=press(s);
+        const float hold=s<0 && skin.hasPartTexture("grip") ? smooth(pose.sip*4) : 0;
+        if(open>0) g.RotateTransform(pose.wrist*57.29578f);
         g.ScaleTransform(float(s),1);
-        const bool wave=!ninja && s<0 && ph.greeting.value>.3f && ph.contactLeft.value<.2f;
-        if(wave && skin.hasPartTexture("wavePalm")) {
-            const auto wrist=g.Save();
-            g.RotateTransform(18*std::sin(10*ph.time));
-            g.TranslateTransform(0.f,-9.f);
-            const bool drawn=layer("wavePalm",35,39);
-            g.Restore(wrist);
-            if(drawn) { g.Restore(st); return; }
-        }
-        if(!layer("glove",30,32)) {
+        if(hold>=.999f) { g.Restore(st); return; }
+        const bool natural=skin.hasPartTexture("press");
+        const auto relaxed=g.Save();
+        if(natural && open>0) g.RotateTransform(180.f*open);
+        if(natural) g.TranslateTransform(3.1f*typing,-11*typing);
+        if(!layer("glove",natural?23.f:30.f,natural?29.f:32.f,
+                  unit(3*(1-std::max({open,typing,hold}))))) {
             const float greeting=unit(ph.greeting.value);
             if(ninja && greeting>0) {
                 line(ink,9,{-5,0},{-5,-23*greeting});
@@ -147,6 +171,18 @@ class Painter {
             oval(glove,-8,2,4,5);
             line(accent,4,{-4,-5},{6,-5});
             if(ninja) line(0x8b99b1,2,{-4,3},{5,3});
+        }
+        g.Restore(relaxed);
+        if(open>.001f) {
+            auto palm=g.Save();
+            g.TranslateTransform(0.f,-8*open);
+            layer("wavePalm",32,38,open);
+            g.Restore(palm);
+        }
+        if(typing>.001f) {
+            // Index fingertip rather than the palm center meets the physical key.
+            g.TranslateTransform(3.1f,-11*typing);
+            layer("press",25,25,typing*(1-hold));
         }
         g.Restore(st);
     }
@@ -223,27 +259,97 @@ class Painter {
         oval(pearl,-20,-35,3,2.4f);
         line(accent,5,{-10,50},{10,50});
     }
+    // Authored intermediate expressions remain aligned to the same head socket.
+    // Cross only adjacent expressions, and skip the inactive ones completely.
+    void facePair(const char* from,const char* to,float mixAmount,bool reflect=false,V offset={}) {
+        const float size=pose.radius*2;
+        const float t=smooth(mixAmount);
+        const bool next=skin.hasPartTexture(to);
+        // Match the eye line during a turn. The face moves continuously
+        // between sockets while the high-contrast iris changes over quickly.
+        const float opacity=offset.x!=0 ? smooth((t-.36f)/.28f) : t;
+        if(!next || t<.999f) {
+            const float alpha=next ? unit(4*(1-opacity)) : 1.f;
+            const auto st=g.Save();
+            if(next && t>0) g.TranslateTransform(size*offset.x*t,size*offset.y*t);
+            if(!layer(from,size,size,alpha)) layer("helmet",size,size,alpha);
+            g.Restore(st);
+        }
+        if(next && t>.001f) {
+            const auto st=g.Save();
+            if(t<1) g.TranslateTransform(size*offset.x*(t-1),size*offset.y*(t-1));
+            if(reflect) g.ScaleTransform(-1.f,1.f);
+            if(!layer(to,size,size,opacity)) layer("helmet",size,size);
+            g.Restore(st);
+        }
+    }
+    void sequence(const char* middle,const char* last,float amount) {
+        if(!skin.hasPartTexture(middle)) facePair("helmet",last,amount);
+        else if(amount<.5f) facePair("helmet",middle,amount*2);
+        else facePair(middle,last,2*amount-1);
+    }
+    void expression() {
+        const auto& cues=ph.characterCues;
+        const float joy=std::max({pose.palm,unit(ph.greeting.value)*.48f,unit(ph.petHeadIntensity*1.9f)});
+        const float closure=unit(ph.effectiveEyeClosure());
+        float activity=std::max(press(-1),press(1));
+        if(ph.leftPawOnMouse || cues.hover[0].mouse) activity=press(1);
+        if(ph.passwordFieldFocused || ph.pluginPrivacyCover) {
+            facePair("helmet","blink",1);
+        } else if(ph.sleepiness>.22f) {
+            if(ph.sleepiness<.44f && skin.hasPartTexture("blink"))
+                facePair("helmet","blink",unit(ph.sleepiness/.44f));
+            else facePair("blink","sleep",(ph.sleepiness-.44f)/.16f);
+        } else if(joy>.025f && skin.hasPartTexture("happy")) {
+            sequence("smile","happy",joy);
+        } else if(pose.sip>.001f) {
+            if(!skin.hasPartTexture("turn")) facePair("helmet","sip",(pose.sip-.55f)/.22f);
+            else if(pose.sip<.4f) facePair("helmet","turn",(pose.sip-.12f)/.27f,false,{-.04f,.025f});
+            else if(!skin.hasPartTexture("purse")) facePair("turn","sip",(pose.sip-.59f)/.13f);
+            else if(pose.sip<.68f) facePair("turn","purse",(pose.sip-.41f)/.25f,false,{-.045f,-.015f});
+            else facePair("purse","sip",(pose.sip-.71f)/.19f,false,{-.02f,0});
+        } else if(cues.capBlend>.001f && skin.hasPartTexture("cap")) {
+            const auto state=g.Save();
+            if(cues.look>.1f) g.ScaleTransform(-1.f,1.f);
+            facePair(std::abs(cues.look)>.6f ? "glance" : "helmet","cap",cues.capBlend);
+            g.Restore(state);
+        } else if(activity>.001f && skin.hasPartTexture("focus")) {
+            if(closure>.02f && activity>.85f) facePair("focus","blink",closure);
+            else facePair("helmet","focus",activity);
+        } else if(closure>.02f && skin.hasPartTexture("blink")) {
+            if(std::abs(cues.look)>.6f && skin.hasPartTexture("glance")) {
+                const auto state=g.Save();
+                if(cues.look>0) g.ScaleTransform(-1.f,1.f);
+                facePair("glance","blink",closure);
+                g.Restore(state);
+            } else facePair("helmet","blink",closure);
+        } else {
+            facePair("helmet","glance",std::abs(cues.look),cues.look>0);
+        }
+    }
     void head() {
         auto st=g.Save();
         g.TranslateTransform(pose.head.x,pose.head.y);
         g.RotateTransform(pose.angle*57.29578f);
-        g.ScaleTransform(skin.shape.headScale,skin.shape.headScale);
-        bool drawn=false;
-        if(ph.sleepiness>.55f) drawn=layer("sleep",116,116);
-        else if(ph.petHeadIntensity>.28f || (!ninja && skin.hasPartTexture("wavePalm") && ph.greeting.value>.18f))
-            drawn=layer("happy",116,116);
-        else if(pose.sip>.84f) drawn=layer("sip",116,116);
-        else if(ph.effectiveEyeClosure()>.65f) drawn=layer("blink",116,116);
-        else if(!ph.passwordFieldFocused) {
-            const auto& cues=ph.characterCues;
-            const auto face=g.Save();
-            if(cues.gaze>0) g.ScaleTransform(-1.f,1.f);
-            if(cues.curious) drawn=layer("cap",116,116);
-            if(!drawn && cues.gaze) drawn=layer("glance",116,116);
-            g.Restore(face);
-        }
-        if(!drawn && !layer("helmet",116,116)) {
-            if(ninja) hood(); else helmet();
+        if(!ninja && skin.hasPartTexture("helmet") && skin.hasPartTexture("wavePalm")) {
+            expression();
+        } else {
+            g.ScaleTransform(skin.shape.headScale,skin.shape.headScale);
+            bool drawn=false;
+            if(ph.sleepiness>.55f) drawn=layer("sleep",116,116);
+            else if(ph.petHeadIntensity>.28f) drawn=layer("happy",116,116);
+            else if(ph.effectiveEyeClosure()>.65f) drawn=layer("blink",116,116);
+            else if(pose.sip>.84f) drawn=layer("sip",116,116);
+            else if(!ph.passwordFieldFocused) {
+                auto face=g.Save();
+                if(ph.characterCues.gaze>0) g.ScaleTransform(-1.f,1.f);
+                if(ph.characterCues.curious) drawn=layer("cap",116,116);
+                if(!drawn && ph.characterCues.gaze) drawn=layer("glance",116,116);
+                g.Restore(face);
+            }
+            if(!drawn && !layer("helmet",116,116)) {
+                if(ninja) hood(); else helmet();
+            }
         }
         g.Restore(st);
     }
@@ -290,16 +396,22 @@ public:
     }
     void front() {
         // Hands can cover a sleeping face or a privacy pose, but never erase the keyboard deck.
-        const bool sleevesBehind=pose.sip>0 || (ph.lieIntensity.value>.1f && skin.hasPartTexture("wavePalm"));
+        const bool sleevesBehind=!ninja && (skin.hasPartTexture("wavePalm") || pose.sip>0);
         if(sleevesBehind) for(int k=0;k<2;k++) sleeve(pose.limb[k],2*k-1);
         head();
-        if(pose.sip>.01f) {
+        if(pose.sip>.001f) {
             const auto state=g.Save();
-            const float size=smooth(pose.sip*3);
-            V tip=mix(pose.cup,{pose.cup.x+8,pose.cup.y-35},size);
-            line(pearl,3.8f*size,{pose.cup.x,pose.cup.y-17*size},tip);
+            const float opacity=smooth(pose.sip*4);
+            const V bottom={pose.cup.x,pose.cup.y-17};
+            if(opacity>.01f) {
+                Gdiplus::Pen straw(Gdiplus::Color((Tone(255*opacity)<<24)|pearl),3.5f);
+                g.DrawLine(&straw,bottom.x,bottom.y,pose.straw.x,pose.straw.y);
+            }
             g.TranslateTransform(pose.cup.x,pose.cup.y);
-            layer("cup",29*size,44*size);
+            if(skin.hasPartTexture("grip")) {
+                g.TranslateTransform(-8.f,0.f);
+                layer("grip",44,47,opacity);
+            } else layer("cup",29,44,opacity);
             g.Restore(state);
         }
         for(int k=0;k<2;k++) {
