@@ -15,11 +15,14 @@
 #include "../../shared/SkinSwap.hpp"
 #include "../../shared/HuntDizzy.hpp"
 
+#include "../../shared/CompanionMotion.hpp"
+
 enum class CatCoatTheme : int {
     ClassicBlack = 0,
     Siamese = 1,
     Shorthair = 2,
-    OrangeWhite = 3
+    OrangeWhite = 3,
+    Ninja = 4, Beagle = 5, Portrait = 6, Count = 7
 };
 
 enum class KeyboardTheme : int {
@@ -82,6 +85,7 @@ struct CatSettings {
     int language = UI_LANG_ZH; // persisted as "Language"; "LanguageEnglish" kept for older builds
     bool isEditMode = false; // runtime-only interactive resize & rotate box
     bool petInteraction = true;
+    bool companionEnabled = true;
     bool alwaysHunt = false;
 
     bool showsKeyboardMarquee() const { return keyboardMarquee && obsCaptureMode != 2; }
@@ -194,6 +198,7 @@ struct CatSettings {
             kuro_i18n::currentLanguage() = language;
         }
         petInteraction   = readDword(L"PetInteraction", 1) != 0;
+        companionEnabled = readDword(L"CompanionMotion", 1) != 0;
         alwaysHunt       = readDword(L"AlwaysHunt", 0) != 0;
         fullClickThrough = readDword(L"FullClickThrough", 0) != 0;
         alwaysOnTop      = readDword(L"AlwaysOnTop", 1) != 0;
@@ -203,7 +208,7 @@ struct CatSettings {
         {
             const int rawCoat = static_cast<int>(readDword(L"CoatTheme", 0));
             bool fellBackCoat = false;
-            if (rawCoat < 0 || rawCoat > 3) {
+            if (rawCoat < 0 || rawCoat >= int(CatCoatTheme::Count)) {
                 coatTheme = CatCoatTheme::ClassicBlack;
                 fellBackCoat = true;
             } else {
@@ -310,6 +315,7 @@ struct CatSettings {
         writeDword(L"Language", (DWORD)kuro_i18n::clampLanguage(language));
         writeDword(L"LanguageEnglish", language == UI_LANG_EN ? 1 : 0);
         writeDword(L"PetInteraction", petInteraction ? 1 : 0);
+        writeDword(L"CompanionMotion", companionEnabled ? 1 : 0);
         writeDword(L"AlwaysHunt", alwaysHunt ? 1 : 0);
         writeDword(L"FullClickThrough", fullClickThrough ? 1 : 0);
         writeDword(L"AlwaysOnTop", alwaysOnTop ? 1 : 0);
@@ -896,8 +902,28 @@ public:
         headOffsetY.velocity += 18.0f;
     }
 
+    static Pt canvasPointToCatSpace(Pt p, bool flipped, float rotationDeg) {
+        Pt pt = p;
+        if (std::fabs(rotationDeg) > 0.01f) {
+            constexpr float cx = CatPhysics::CanvasWidth * 0.5f;
+            constexpr float cy = CatPhysics::CanvasHeight * 0.5f;
+            float rad = rotationDeg * (3.14159265f / 180.0f);
+            float fit = std::max(0.5f, 1.0f - std::fabs(std::sin(rad)) * 0.14f);
+            float dx = (pt.x - cx) / fit;
+            float dy = (pt.y - cy) / fit;
+            float c = std::cos(-rad);
+            float s = std::sin(-rad);
+            pt = { cx + dx * c - dy * s, cy + dx * s + dy * c };
+        }
+        if (flipped) {
+            pt.x = CatPhysics::CanvasWidth - pt.x;
+        }
+        return pt;
+    }
+
+    companion::Motion companionMotion;
     void step(float rawDt, const RECT& windowRect, InputEngine& engine, const CatSettings& settings,
-              bool douniTyping = false, bool douniSkin = false, bool isClassicBuiltIn = false, bool beagleSkin = false) {
+              bool douniTyping = false, bool douniSkin = false, bool isClassicBuiltIn = false, bool beagleSkin = false, bool suspendCompanion = false) {
         float dt = std::min(rawDt, 1.0f / 25.0f);
         time += dt;
         engine.pollMouse(dt);
@@ -935,7 +961,13 @@ public:
         hadGamepad = gamepadConnected();
         double lastAny = std::max({engine.lastKeyActivityTime,engine.lastMouseMoveTime,lastPetTime_,lastGamepadActivity,lastSkinSwapWakeTime_});
         double idleSec = (!settings.alwaysHunt && !isSkinSwapping() && lastAny > 0.0) ? (now - lastAny) : 0.0;
-        if (activeKeys.empty() && idleSec > 42.0 && !isYawning_ && !hasYawnedThisIdle_) {
+        const bool enhanced = settings.companionEnabled && !settings.alwaysHunt;
+        if (enhanced && !isSkinSwapping()) {
+            idleSec = (engine.leftMouseDown || engine.rightMouseDown || engine.otherMouseDown ||
+                       !activeKeys.empty() || isScruffDragging_ || suspendCompanion) ? 0.0 : now - lastAny;
+        }
+        const double sleepAt = enhanced ? 32.0 : 45.0;
+        if (activeKeys.empty() && idleSec > sleepAt - 3.0 && !isYawning_ && !hasYawnedThisIdle_) {
             isYawning_ = true;
             hasYawnedThisIdle_ = true;
             yawnTimer_ = 0.0f;
@@ -961,8 +993,8 @@ public:
         } else {
             yawnAmount = std::max(0.0f, yawnAmount - dt * 4.0f);
         }
-        if (activeKeys.empty() && idleSec > 45.0) {
-            float targetSleep = std::min(1.0f, (float)((idleSec - 45.0) / 35.0));
+        if (activeKeys.empty() && idleSec > sleepAt) {
+            float targetSleep = std::min(1.0f, (float)((idleSec - sleepAt) / (enhanced ? 22.0 : 35.0)));
             sleepiness += (targetSleep - sleepiness) * dt * 1.5f;
             if (sleepiness > 0.8f) {
                 sleepZCooldown_ -= dt;
@@ -1093,6 +1125,21 @@ public:
         angerIntensity.step(dt, 70.0f, 14.0f);
         float anger = std::clamp(angerIntensity.value, 0.0f, 1.0f);
 
+        const Pt cursor = canvasPointToCatSpace({
+            float(engine.lastCursorPos.x - windowRect.left) * CanvasWidth / std::max(1L, windowRect.right - windowRect.left),
+            float(engine.lastCursorPos.y - windowRect.top) * CanvasHeight / std::max(1L, windowRect.bottom - windowRect.top)
+        }, settings.flipHorizontal, settings.rotationDeg);
+        const bool busy = !enhanced || suspendCompanion || settings.isEditMode ||
+            isScruffDragging_ || scruff > 0.01f || scruffDropTimer > 0 || isSkinSwapping() ||
+            passwordFieldFocused || pluginPrivacyCover || pluginFrontPawCoverProgress > 0.01f ||
+            holdsGamepad() || !activeKeys.empty() || now - engine.lastKeyActivityTime < 0.35 ||
+            engine.leftMouseDown || engine.rightMouseDown || engine.otherMouseDown ||
+            now - engine.lastMouseClickTime < 0.20 || dizzy > 0.1f || anger > 0.12f ||
+            scruffDizzyIntensity.value > 0.1f || sleepiness > 0.15f || lie > 0.1f;
+        const auto cue = companionMotion.update({now, idleSec,
+            cursor.x - (beagleSkin || douniSkin ? 248.f : SeatAnchor.x), cursor.y - 124.f,
+            busy, settings.petInteraction && isCurrentlyPetting_ && petHeadIntensity > 0.5f});
+
         // 3. Limb assignment (Left Paw, Right Paw, 3-Key Hind Foot!)
         constexpr double tapHoldWindow = 0.14;
         bool mouseRecent = (now - engine.lastMouseMoveTime < 2.2) || engine.leftMouseDown || engine.rightMouseDown || engine.otherMouseDown;
@@ -1212,6 +1259,7 @@ public:
                     douniRightRaise.target = -0.85f;
                 }
             }
+            if (cue.wave > 0) douniRightRaise.target = cue.wave;
             douniLeftRaise.step(dt, 680.0f, 25.0f);
             douniRightRaise.step(dt, 680.0f, 25.0f);
             douniLeftKeyTarget.step(dt, 820.0f, 28.0f);
@@ -1389,6 +1437,8 @@ public:
         tailCurl.step(dt, 135.0f, 10.5f);
         tailAgility.step(dt, 40.0f, 10.0f);
 
+        if (cue.wave > 0 && !douniTyping && !rightPawTyping)
+            rightPaw.setTarget({RightPawRest.x + 39 * cue.wave, RightPawRest.y - 74 * cue.wave});
         leftPaw.step(dt, 360.0f, 24.0f);
         rightPaw.step(dt, 360.0f, 24.0f);
         hindFoot.step(dt, 320.0f, 22.0f);
@@ -1407,7 +1457,8 @@ public:
             targetShiftX = (avgX - 184.0f) * 0.14f;
             targetBodyTilt = (avgX - 184.0f) * 0.0011f;
         }
-        bodyShiftX.target = std::clamp(targetShiftX, -16.0f, 16.0f);
+        if (companionMotion.action() == companion::Action::Dodge) targetShiftX *= 0.2f;
+        bodyShiftX.target = std::clamp(targetShiftX, -16.0f, 16.0f) + cue.shift;
         bodyTilt.target = std::clamp(targetBodyTilt, -0.12f, 0.12f) + scruffSwing.value * scruff;
         bodySquash.target = 1.0f - hunt * 0.11f + scruff * 0.16f;
         headOffsetY.target = ((leftPawTyping || rightPawTyping) ? 3.5f : (sleepiness * 5.0f * (1.0f - classicSleepBlend) + hunt * 10.5f))
@@ -1415,6 +1466,10 @@ public:
         earFold.target = std::max(std::max(petHeadIntensity * 0.7f, petBodyIntensity * 0.45f), pluginEarFold) + sleepiness * 0.25f * (1.0f - 0.45f * classicSleepBlend) - hunt * 0.18f
             + scruff * 0.35f + anger * 0.45f + dizzy * 0.35f;
         earTwitch.target = 0.0f;
+
+        headOffsetY.target -= cue.lift;
+        earFold.target += cue.fold;
+        bodyTilt.target += cue.tilt * 0.35f;
 
         bool wantCoverPaws = pluginPrivacyCover && (pluginPrivacyStyle == 1 || pluginPrivacyStyle == 2);
         float coverTarget = wantCoverPaws ? 1.0f : 0.0f;
@@ -1485,6 +1540,8 @@ public:
         float musicNod = std::fabs(std::sin(musicPhase)) * 0.14f * musicRhythm;
         float musicSway = std::sin(musicPhase * 0.5f) * 0.068f * musicRhythm;
 
+        lookX *= 1.0f - cue.gaze;
+        lookY *= 1.0f - cue.gaze;
         if (holdsGamepad()) {
             lookX = gamepad.x*0.34f;
             lookY = 0.23f+gamepad.y*0.21f;
@@ -1505,6 +1562,7 @@ public:
         if (now - lastPetTime_ > 0.28) {
             headTilt.target = bodyTilt.target * 0.45f + headYaw.value * (0.11f + hunt * 0.05f) - headYaw.value * headPitch.value * 0.04f + lie * 0.12f * (1.0f - 0.5f * classicSleepBlend) + musicSway;
         }
+        if (now - lastPetTime_ > 0.28) headTilt.target += cue.tilt;
         headTilt.step(dt, 130.0f, 16.0f);
 
         eyeGaze.setTarget({ lookX * 0.88f, lookY * 0.85f });

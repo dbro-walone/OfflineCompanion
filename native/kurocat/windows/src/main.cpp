@@ -104,10 +104,11 @@ UINT g_msgTaskbarCreated = 0;
 enum MenuCmd : UINT {
     CMD_TOGGLE_VISIBLE = 1001,
     CMD_TOGGLE_CLICKTHROUGH,
-    CMD_COAT_BLACK,
-    CMD_COAT_SIAMESE,
-    CMD_COAT_SHORTHAIR,
-    CMD_COAT_ORANGE_WHITE,
+    CMD_IMPORT_PORTRAIT,
+    CMD_REMOVE_PORTRAIT,
+    CMD_COMPANION_MOTION,
+    CMD_COAT_BASE = 1030,
+    CMD_COAT_END = CMD_COAT_BASE + int(CatCoatTheme::Count),
     CMD_RELAUNCH_ADMIN,
     CMD_QUIT,
     CMD_IMPORT_SKIN,
@@ -504,6 +505,9 @@ bool hasVisibleWindowAbove(HWND hwnd) {
 /// Name shown in the UI. Built-in coats are translated; imported skins keep their author-given name.
 std::wstring localizedSkinName(int lang, const SkinSpec& skin) {
     if (skin.builtIn) {
+        if (skin.id == "builtin:4") return pickLang(lang,L"星夜忍者",L"Star Ninja",L"Звёздный ниндзя");
+        if (skin.id == "builtin:5") return pickLang(lang,L"比格犬",L"Beagle",L"Бигль");
+        if (skin.id == "builtin:6") return pickLang(lang,L"我的卡通头像",L"My avatar",L"Мой аватар");
         if (skin.id == "builtin:0") return pickLang(lang, L"\u7ECF\u5178\u5C0F\u9ED1\u732B", L"Classic Black Cat", L"Классический чёрный кот");
         if (skin.id == "builtin:1") return pickLang(lang, L"\u6316\u7164\u66B9\u7F57\u732B", L"Siamese Cat", L"Сиамский кот");
         if (skin.id == "builtin:2") return pickLang(lang, L"\u7F8E\u77ED\uFF08\u94F6\u864E\u6591\u52A0\u767D\uFF09", L"Silver Tabby Shorthair", L"Серебристый табби с белым");
@@ -1440,6 +1444,67 @@ void syncSkinSwapNow(AppState& app) {
     }
     app.forceRedraw = true;
     wakeFrameLoop(app);
+}
+
+static int availableCoats() {
+    return companion::portrait ? int(CatCoatTheme::Count) : int(CatCoatTheme::Portrait);
+}
+
+static void selectCharacter(CatSettings& settings, CatCoatTheme coat) {
+    settings.customSkin.clear();
+    settings.overrideSkinIris = false;
+    settings.coatTheme = coat;
+    switch (coat) {
+        case CatCoatTheme::Siamese: settings.eyeTheme = EyeColorTheme::SiameseBlue; break;
+        case CatCoatTheme::Shorthair: settings.eyeTheme = EyeColorTheme::ReferenceHazel; break;
+        case CatCoatTheme::OrangeWhite:
+        case CatCoatTheme::Ninja:
+        case CatCoatTheme::Beagle: settings.eyeTheme = EyeColorTheme::WarmAmber; break;
+        case CatCoatTheme::Portrait: settings.eyeTheme = EyeColorTheme::IceCyan; break;
+        default: settings.eyeTheme = EyeColorTheme::NeonChartreuse; break;
+    }
+}
+
+static void choosePortrait(AppState& app) {
+    const int lang = app.settings.language;
+    wchar_t path[4096]{};
+    OPENFILENAMEW file{};
+    file.lStructSize = sizeof(file);
+    file.hwndOwner = app.hwnd;
+    file.lpstrFilter = L"PNG / JPEG\0*.png;*.jpg;*.jpeg\0\0";
+    file.lpstrFile = path;
+    file.nMaxFile = 4096;
+    file.lpstrTitle = pickLang(lang,L"选择居中头像（替换本地头像）",L"Choose a centered image (replaces local avatar)",L"Выбрать новый аватар");
+    file.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+    HMODULE dialog = LoadLibraryW(L"comdlg32.dll");
+    auto open = dialog ? reinterpret_cast<BOOL (WINAPI*)(LPOPENFILENAMEW)>(GetProcAddress(dialog,"GetOpenFileNameW")) : nullptr;
+    const bool selected = open && open(&file);
+    if (dialog) FreeLibrary(dialog);
+    if (!selected) return;
+    if (!companion::importPortrait(path, SkinLibrary::baseDir())) {
+        MessageBoxW(app.hwnd, pickLang(lang,L"头像读取或保存失败，请使用宽高各 32–4096 像素、最大 16 MB 的 PNG 或 JPG。",L"Could not load or save avatar. Use PNG/JPEG, 32–4096 px per side, up to 16 MB.",L"Ошибка аватара. PNG/JPEG, 32–4096 пикселей, до 16 МБ."), L"OfflineCompanion", MB_OK|MB_ICONWARNING);
+        return;
+    }
+    selectCharacter(app.settings, CatCoatTheme::Portrait);
+    app.settings.saveToRegistry();
+    syncSkinSwapNow(app);
+}
+
+static void removePortrait(AppState& app) {
+    const int lang = app.settings.language;
+    if (MessageBoxW(app.hwnd, pickLang(lang,L"清除本地头像副本？原图片会保留。",L"Remove the local avatar copy? The original will remain.",L"Удалить копию аватара? Оригинал останется."), L"OfflineCompanion", MB_YESNO|MB_DEFBUTTON2) != IDYES) return;
+    if (!DeleteFileW((SkinLibrary::baseDir()+L"\\portrait.png").c_str()) && GetLastError()!=ERROR_FILE_NOT_FOUND) {
+        MessageBoxW(app.hwnd, pickLang(lang,L"清除失败",L"Could not remove avatar",L"Ошибка удаления"),L"OfflineCompanion",MB_OK);
+        return;
+    }
+    if (app.settings.coatTheme == CatCoatTheme::Portrait) {
+        if (app.settings.customSkin.empty()) selectCharacter(app.settings, CatCoatTheme::ClassicBlack);
+        else app.settings.coatTheme = CatCoatTheme::ClassicBlack;
+        app.settings.saveToRegistry();
+    }
+    companion::portrait.reset();
+    app.physics.skinSwap.seed(activeSkin(app), int(app.settings.eyeTheme), app.settings.overrideSkinIris);
+    app.forceRedraw = true;
 }
 
 const KeyboardSkinSpec& builtInKeyboardSkin(KeyboardTheme theme) {
@@ -3526,18 +3591,16 @@ void rebuildCombosAndSync(AppState& app) {
     HWND coatCb = GetDlgItem(hwnd, ID_COAT_COMBO);
     if (coatCb) {
         SendMessageW(coatCb, CB_RESETCONTENT, 0, 0);
-        const wchar_t* builtins[4] = {
-            tr(L"\u7ECF\u5178\u5C0F\u9ED1\u732B", L"Classic Black Cat", L"Классический чёрный кот"),
-            tr(L"\u6316\u7164\u66B9\u7F57\u732B", L"Siamese Cat", L"Сиамский кот"),
-            tr(L"\u7F8E\u77ED\u94F6\u864E\u6591", L"Silver Tabby Shorthair", L"Серебристый табби с белым"),
-            tr(L"\u6A58\u767D\u732B", L"Orange & White Cat", L"Рыже-белый кот")
-        };
-        for (int i = 0; i < 4; ++i) SendMessageW(coatCb, CB_ADDSTRING, 0, (LPARAM)builtins[i]);
-        int sel = std::clamp((int)app.settings.coatTheme, 0, 3);
+        const int count = availableCoats();
+        for (int i = 0; i < count; ++i) {
+            auto name = localizedSkinName(lang, builtInSkin(CatCoatTheme(i)));
+            SendMessageW(coatCb, CB_ADDSTRING, 0, (LPARAM)name.c_str());
+        }
+        int sel = std::clamp((int)app.settings.coatTheme, 0, count - 1);
         for (size_t i = 0; i < app.skins.skins.size(); ++i) {
             SendMessageW(coatCb, CB_ADDSTRING, 0, (LPARAM)utf8ToWide(app.skins.displayName(app.skins.skins[i])).c_str());
             if (!app.settings.customSkin.empty() && app.skins.skins[i].id == app.settings.customSkin) {
-                sel = 4 + (int)i;
+                sel = count + (int)i;
             }
         }
         SendMessageW(coatCb, CB_SETCURSEL, (WPARAM)sel, 0);
@@ -4200,17 +4263,10 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                 }
                 if (id == ID_COAT_COMBO) {
                     app->settings.overrideSkinIris = false;
-                    if (sel < 4) {
-                        app->settings.customSkin.clear();
-                        app->settings.coatTheme = (CatCoatTheme)sel;
-                        switch (app->settings.coatTheme) {
-                            case CatCoatTheme::ClassicBlack: app->settings.eyeTheme = EyeColorTheme::NeonChartreuse; break;
-                            case CatCoatTheme::Siamese:      app->settings.eyeTheme = EyeColorTheme::SiameseBlue; break;
-                            case CatCoatTheme::Shorthair:    app->settings.eyeTheme = EyeColorTheme::ReferenceHazel; break;
-                            case CatCoatTheme::OrangeWhite:  app->settings.eyeTheme = EyeColorTheme::WarmAmber; break;
-                        }
-                    } else if ((size_t)(sel - 4) < app->skins.skins.size()) {
-                        app->settings.customSkin = app->skins.skins[sel - 4].id;
+                    const int count = availableCoats();
+                    if (sel < count) selectCharacter(app->settings, CatCoatTheme(sel));
+                    else if ((size_t)(sel - count) < app->skins.skins.size()) {
+                        app->settings.customSkin = app->skins.skins[sel - count].id;
                     }
                     app->settings.saveToRegistry();
                     syncSkinSwapNow(*app);
@@ -4877,14 +4933,19 @@ void showContextMenu(AppState& app, POINT screenPt) {
         SetMenuDefaultItem(menu, CMD_TOGGLE_VISIBLE, FALSE);
     }
 
-    // 3. Cat Skin submenu (4 built-in + imported + Import / Open Skins Folder / Workshop)
+    // Character selection uses the same ordering as the settings combo.
     HMENU coatMenu = CreatePopupMenu();
     bool customActive = app.skins.find(app.settings.customSkin) != nullptr;
-    auto coatCheck = [&](CatCoatTheme c) -> UINT { return !customActive && app.settings.coatTheme == c ? MF_CHECKED : 0; };
-    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::ClassicBlack), CMD_COAT_BLACK, tr(L"\u7ECF\u5178\u5C0F\u9ED1\u732B (\u539F\u7248)", L"Classic Black Cat", L"Классический чёрный кот"));
-    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Siamese), CMD_COAT_SIAMESE, tr(L"\u6316\u7164\u66B9\u7F57\u732B", L"Siamese Cat", L"Сиамский кот"));
-    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Shorthair), CMD_COAT_SHORTHAIR, tr(L"\u7F8E\u77ED\uFF08\u94F6\u864E\u6591\u52A0\u767D\uFF09", L"Silver Tabby Shorthair", L"Серебристый табби с белым"));
-    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::OrangeWhite), CMD_COAT_ORANGE_WHITE, tr(L"\u6A58\u767D\u732B", L"Orange & White Cat", L"Рыже-белый кот"));
+    for (int i = 0; i < availableCoats(); ++i) {
+        auto coat = CatCoatTheme(i);
+        auto name = localizedSkinName(lang, builtInSkin(coat));
+        AppendMenuW(coatMenu, MF_STRING | (!customActive && app.settings.coatTheme == coat ? MF_CHECKED : 0),
+                    CMD_COAT_BASE + i, name.c_str());
+    }
+    AppendMenuW(coatMenu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(coatMenu, MF_STRING, CMD_IMPORT_PORTRAIT, tr(L"导入或替换卡通头像…", L"Import or replace avatar...", L"Загрузить аватар..."));
+    if (companion::portrait)
+        AppendMenuW(coatMenu, MF_STRING, CMD_REMOVE_PORTRAIT, tr(L"清除头像…", L"Remove avatar...", L"Удалить аватар..."));
     size_t listed = std::min<size_t>(app.skins.skins.size(), CMD_SKIN_RANGE);
     if (listed) AppendMenuW(coatMenu, MF_SEPARATOR, 0, nullptr);
     for (size_t i = 0; i < listed; ++i) {
@@ -4895,7 +4956,9 @@ void showContextMenu(AppState& app, POINT screenPt) {
     AppendMenuW(coatMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(coatMenu, MF_STRING, CMD_IMPORT_SKIN, tr(L"\u5BFC\u5165\u76AE\u80A4\u2026", L"Import Skin...", L"Импорт скина..."));
     AppendMenuW(coatMenu, MF_STRING, CMD_OPEN_SKINS_DIR, tr(L"\u6253\u5F00\u76AE\u80A4\u76EE\u5F55", L"Open Skins Folder", L"Открыть папку скинов"));
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)coatMenu, tr(L"\u732B\u54AA\u76AE\u80A4 \U0001F431", L"Cat Skin \U0001F431", L"Скин кота \U0001F431"));
+    AppendMenuW(menu, MF_POPUP, (UINT_PTR)coatMenu, tr(L"角色与皮肤", L"Characters & skins", L"Персонажи и скины"));
+    AppendMenuW(menu, MF_STRING | (app.settings.companionEnabled ? MF_CHECKED : 0), CMD_COMPANION_MOTION,
+                tr(L"自主互动", L"Autonomous gestures", L"Самостоятельные жесты"));
 
     // 4. Plugins (.kuroplugin v1) submenu
     HMENU pluginMenu = CreatePopupMenu();
@@ -4980,30 +5043,15 @@ void showContextMenu(AppState& app, POINT screenPt) {
             SkinLibrary::ensureDir();
             ShellExecuteW(nullptr, L"open", SkinLibrary::dir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             break;
-        case CMD_COAT_BLACK:
-            app.settings.overrideSkinIris = false;
-            app.settings.customSkin.clear();
-            app.settings.coatTheme = CatCoatTheme::ClassicBlack;
-            app.settings.eyeTheme = EyeColorTheme::NeonChartreuse;
+        case CMD_IMPORT_PORTRAIT: choosePortrait(app); break;
+        case CMD_REMOVE_PORTRAIT: removePortrait(app); break;
+        case CMD_COMPANION_MOTION:
+            app.settings.companionEnabled = !app.settings.companionEnabled;
+            app.physics.companionMotion = {};
+            app.input.lastMouseMoveTime = nowSeconds();
             app.settings.saveToRegistry();
-            syncSkinSwapNow(app);
-            break;
-        case CMD_COAT_SIAMESE:
-            app.settings.overrideSkinIris = false;
-            app.settings.customSkin.clear();
-            app.settings.coatTheme = CatCoatTheme::Siamese;
-            app.settings.eyeTheme = EyeColorTheme::SiameseBlue;
-            app.settings.saveToRegistry();
-            syncSkinSwapNow(app);
-            break;
-        case CMD_COAT_SHORTHAIR:
-        case CMD_COAT_ORANGE_WHITE:
-            app.settings.overrideSkinIris = false;
-            app.settings.customSkin.clear();
-            app.settings.coatTheme = cmd == CMD_COAT_SHORTHAIR ? CatCoatTheme::Shorthair : CatCoatTheme::OrangeWhite;
-            app.settings.eyeTheme = cmd == CMD_COAT_SHORTHAIR ? EyeColorTheme::ReferenceHazel : EyeColorTheme::WarmAmber;
-            app.settings.saveToRegistry();
-            syncSkinSwapNow(app);
+            app.forceRedraw = true;
+            wakeFrameLoop(app);
             break;
         case CMD_RELAUNCH_ADMIN:
             // The elevated copy starts with --takeover and waits for this one to exit.
@@ -5023,7 +5071,11 @@ void showContextMenu(AppState& app, POINT screenPt) {
             quitApp(app);
             break;
         default:
-            if (cmd >= CMD_SKIN_SELECT_BASE && cmd < CMD_SKIN_SELECT_BASE + CMD_SKIN_RANGE && cmd - CMD_SKIN_SELECT_BASE < app.skins.skins.size()) {
+            if (cmd >= CMD_COAT_BASE && cmd < CMD_COAT_BASE + availableCoats()) {
+                selectCharacter(app.settings, CatCoatTheme(cmd - CMD_COAT_BASE));
+                app.settings.saveToRegistry();
+                syncSkinSwapNow(app);
+            } else if (cmd >= CMD_SKIN_SELECT_BASE && cmd < CMD_SKIN_SELECT_BASE + CMD_SKIN_RANGE && cmd - CMD_SKIN_SELECT_BASE < app.skins.skins.size()) {
                 app.settings.overrideSkinIris = false;
                 app.settings.customSkin = app.skins.skins[cmd - CMD_SKIN_SELECT_BASE].id;
                 app.settings.saveToRegistry();
@@ -5270,7 +5322,8 @@ void tickAndRender(AppState& app) {
                      curSkin.typingStyle == SkinTypingStyle::Douni,
                      curSkin.renderStyle == SkinRenderStyle::Douni,
                      isClassicBuiltIn,
-                     curSkin.renderStyle == SkinRenderStyle::Beagle);
+                     curSkin.renderStyle == SkinRenderStyle::Beagle,
+                     app.isDragging || app.inContextMenu || app.isRotating || app.activeResizeCorner >= 0);
     app.keySound.updatePurrMood(std::max(app.physics.petHeadIntensity, app.physics.petBodyIntensity),
                                 app.physics.sleepiness,
                                 app.physics.lieIntensity.value,
@@ -5550,7 +5603,7 @@ double desiredFrameInterval(const AppState& app, double now) {
                   app.physics.scruffDizzyIntensity.value > 0.01f ||
                   app.physics.petHeadIntensity > 0.05f ||
                   app.physics.petBodyIntensity > 0.05f ||
-                  app.physics.isSkinSwapping() ||
+                  app.physics.companionMotion.active() || app.physics.isSkinSwapping() ||
                   app.pluginRuntime.hasActiveAnimation() ||
                   app.dropHoverState.active;
     if (active) return FRAME_INTERVAL; // 60 Hz when active
@@ -6458,7 +6511,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     app.skins.reload();
     app.kbLibrary.reload();
     app.plugins.reload();
-    app.physics.skinSwap.seed(activeSkin(app), static_cast<int>(app.settings.eyeTheme), app.settings.overrideSkinIris);
     syncPluginRuntimeAndSignals(app);
     app.isElevated = isCurrentProcessElevated();
 
@@ -6484,6 +6536,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     Gdiplus::GdiplusStartupInput gdipInput;
     ULONG_PTR gdipToken = 0;
     Gdiplus::GdiplusStartup(&gdipToken, &gdipInput, nullptr);
+
+    companion::portrait = companion::cropPortrait(SkinLibrary::baseDir()+L"\\portrait.png");
+    if (!companion::portrait && app.settings.coatTheme == CatCoatTheme::Portrait) {
+        if (app.settings.customSkin.empty()) selectCharacter(app.settings, CatCoatTheme::ClassicBlack);
+        else app.settings.coatTheme = CatCoatTheme::ClassicBlack;
+    }
+    app.physics.skinSwap.seed(activeSkin(app), static_cast<int>(app.settings.eyeTheme), app.settings.overrideSkinIris);
 
     // Refresh auto-start exe path if user enabled auto-start and moved OfflineCompanionNative.exe
     if (isAutoStartEnabled()) {
@@ -6589,6 +6648,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     app.hwnd = createCatWindow(app, initX, initY);
     if (!app.hwnd) {
         if (app.menuOwnerHwnd) DestroyWindow(app.menuOwnerHwnd);
+        companion::portrait.reset();
         Gdiplus::GdiplusShutdown(gdipToken);
         if (hMutex) CloseHandle(hMutex);
         return 1;
@@ -6707,6 +6767,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 
     CatSettings::saveStatsToRegistry(app.statsDay, app.input.totalKeystrokesToday, app.physics.totalPetSessions);
     g_app = nullptr;
+    companion::portrait.reset();
     CatRenderer::cleanupGdiplusCaches();
     Gdiplus::GdiplusShutdown(gdipToken);
     if (app.oleInitialized) OleUninitialize();

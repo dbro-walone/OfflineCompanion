@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 #include "CatPhysics.hpp"
+#include "CompanionFaces.hpp"
 #include "../../shared/CoatPatterns.hpp"
 #include "../../shared/SkinSpec.hpp"
 #include "../../shared/Rig.hpp"
@@ -46,7 +47,7 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
             }
             return rings;
         };
-        std::vector<SkinSpec> v(4);
+        std::vector<SkinSpec> v(int(CatCoatTheme::Count));
         SkinSpec& k = v[0];
         k.id = "builtin:0"; k.name = "经典小黑猫"; k.builtIn = true;
         k.palette.body = k.palette.legs = k.palette.paws = k.palette.earOuter = k.palette.tail = black;
@@ -87,11 +88,28 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
         o.marks = skinMarksFromCoat(orangeWhiteMarks());
         for (auto& m : tailRings(0xA5, 0x75, 0x43)) o.marks.push_back(m);
 
+        auto& ninja = v[int(CatCoatTheme::Ninja)];
+        ninja = k;
+        ninja.id = "builtin:4"; ninja.name = "星夜忍者";
+        ninja.palette.body = ninja.palette.legs = c8(35,44,70);
+        ninja.palette.paws = c8(19,24,43);
+        ninja.palette.tail = c8(208,46,73);
+        ninja.palette.crease = c8(103,117,158);
+        auto& dog = v[int(CatCoatTheme::Beagle)];
+        dog = k;
+        dog.id = "builtin:5"; dog.name = "比格犬";
+        dog.renderStyle = SkinRenderStyle::Beagle;
+        dog.typingStyle = SkinTypingStyle::Douni;
+        auto& me = v[int(CatCoatTheme::Portrait)];
+        me = k;
+        me.id = "builtin:6"; me.name = "我的卡通头像";
+        me.palette.legs = me.palette.body = c8(42,66,95);
+        me.palette.paws = me.palette.tail = c8(78,186,185);
         for (SkinSpec& b : v) b.idleLegsTinted = false;
         return v;
     }();
     int i = (int)coat;
-    if (i < 0 || i > 3) i = 0;
+    if (i < 0 || i >= int(CatCoatTheme::Count)) i = 0;
     return skins[(size_t)i];
 }
 
@@ -409,22 +427,7 @@ public:
     /// Maps a point in unflipped 360x320 canvas coordinates into cat-local coordinates
     /// by inverting the canvas rotation (+ anti-clipping fitScale) and optional horizontal flip.
     static Pt canvasPointToCatSpace(Pt p, bool flipped, float rotationDeg) {
-        Pt pt = p;
-        if (std::fabs(rotationDeg) > 0.01f) {
-            constexpr float cx = CatPhysics::CanvasWidth * 0.5f;
-            constexpr float cy = CatPhysics::CanvasHeight * 0.5f;
-            float rad = rotationDeg * (3.14159265f / 180.0f);
-            float fit = std::max(0.5f, 1.0f - std::fabs(std::sin(rad)) * 0.14f);
-            float dx = (pt.x - cx) / fit;
-            float dy = (pt.y - cy) / fit;
-            float c = std::cos(-rad);
-            float s = std::sin(-rad);
-            pt = { cx + dx * c - dy * s, cy + dx * s + dy * c };
-        }
-        if (flipped) {
-            pt.x = CatPhysics::CanvasWidth - pt.x;
-        }
-        return pt;
+        return CatPhysics::canvasPointToCatSpace(p, flipped, rotationDeg);
     }
 
     /// Edit-mode hit test in unflipped 360x320 canvas coordinates:
@@ -2287,6 +2290,7 @@ private:
     // MARK: - 3D-Projected Ears
 
     static void drawEarsLayer(Gdiplus::Graphics& g, Pt center, const CatPhysics& physics, const SkinSpec& skin, bool outlineOnly = false) {
+        if (skin.id == "builtin:4" || skin.id == "builtin:6") return;
         using namespace Gdiplus;
         GraphicsState st = g.Save();
         g.TranslateTransform(center.x, center.y);
@@ -3218,6 +3222,14 @@ private:
             return;
         }
 
+        if (skin.id == "builtin:6" && companion::portrait) {
+            companion::drawPortrait(g, physics);
+            g.Restore(st);
+            return;
+        }
+        if (skin.id == "builtin:4") {
+            companion::drawHood(g, physics, projectHead3D(0.f,-2.f,27.5f,yawRad,pitchRad));
+        }
         drawEye3D(g, true, yawRad, pitchRad, physics, eyeTheme, skin, scruffStartle, scruffWide, overrideSkinIris);
         drawEye3D(g, false, yawRad, pitchRad, physics, eyeTheme, skin, scruffStartle, scruffWide, overrideSkinIris);
         if (!skin.partTextureOptions.hideDefaultNose && skin.palette.nose.set) {
@@ -3247,7 +3259,7 @@ private:
             Pt mouthCenter = projectHead3D(0.0f, 16.2f + yawn * 2.2f, 30.2f, yawRad, pitchRad);
             drawYawnMouth(g, mouthCenter, yawn, skin);
         }
-        drawWhiskers3D(g, yawRad, pitchRad, physics, skin);
+        if (skin.id != "builtin:4") drawWhiskers3D(g, yawRad, pitchRad, physics, skin);
 
         float anger = std::clamp(physics.angerIntensity.value, 0.0f, 1.0f);
         if (anger > 0.25f) {
@@ -5232,8 +5244,8 @@ private:
         };
 
         float angerShakeX = (anger > 0.08f) ? std::sin(t * 42.0f) * 3.2f * anger : 0.0f;
-        float headBobY = std::fabs(leftPose - rightPose) * 2.5f + breath * 1.4f + impY * 5.2f + anger * 5.0f;
-        float headTiltRad = -rightPose * 0.010f + leftPose * 0.012f + physics.headTilt.value * 0.10f + impT * 0.014f;
+        float headBobY = physics.headOffsetY.value * 1.7f + std::fabs(leftPose - rightPose) * 2.5f + breath * 1.4f + impY * 5.2f + anger * 5.0f;
+        float headTiltRad = -rightPose * 0.010f + leftPose * 0.012f + physics.headTilt.value * 0.60f + impT * 0.014f;
         float earBob = std::sin(t * 2.3f - 0.5f) * 0.03f + (leftPose - rightPose) * 0.04f;
         int faceMode = anger > 0.32f ? 2 : (happy > 0.22f ? 1 : 0);
 
@@ -6266,7 +6278,7 @@ private:
         float dizzyWobble = std::sin(physics.time * 9.5f) * 0.14f * dizzy;
         float angerShakeX = (anger > 0.08f) ? std::sin(physics.time * 42.0f) * 3.2f * anger : 0.0f;
         float headTiltRad = -rightPose * 0.010f + leftPose * 0.012f + physics.headTilt.value * 0.08f + impT * 0.014f + dizzyWobble;
-        float headBobY = std::fabs(leftPose - rightPose) * 2.5f + physics.breathingOffset() * 1.4f + impY * 5.2f
+        float headBobY = physics.headOffsetY.value * 1.7f + std::fabs(leftPose - rightPose) * 2.5f + physics.breathingOffset() * 1.4f + impY * 5.2f
             + hunt * 16.0f + anger * 5.0f + std::fabs(std::sin(physics.time * 4.8f)) * 9.0f * dizzy;
         float headSquashY = 1.0f - std::max(0.0f, impY) * 0.028f - hunt * 0.062f - anger * 0.022f;
         float headSquashX = 1.0f + std::max(0.0f, impY) * 0.014f + hunt * 0.045f + anger * 0.018f;
