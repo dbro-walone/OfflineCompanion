@@ -4,9 +4,8 @@ cd "$(dirname "$0")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 # Test the same standalone file we ship, in a disposable local Chrome profile.
-sed 's|</html>||' Roles/RoleBuilder.html > "$tmp/check.html"
-cat >> "$tmp/check.html" <<'EOF_JS'
-<script>
+cat > "$tmp/fixture.js" <<'EOF_JS'
+const el=id=>document.getElementById(id); const finish=arguments[arguments.length-1];
 (async()=>{
  try {
   const setImage=async (key,size)=>{
@@ -30,15 +29,40 @@ cat >> "$tmp/check.html" <<'EOF_JS'
   el('export').click();
   const content=await saved.text(),doc=JSON.parse(content);
   if(doc.renderStyle!=='ninja'||!doc.partTextures.helmet||!doc.partTextures.jacket)throw Error('Missing layers');
-  document.body.textContent='RESULT'+btoa(content)+'ENDRESULT';
- }catch(e){document.body.textContent='ERROR '+e}
+  finish({content});
+ }catch(e){finish({error:String(e)})}
 })();
-</script></html>
 EOF_JS
-google-chrome --headless --disable-background-networking --disable-gpu --user-data-dir="$tmp/profile" \
-  --virtual-time-budget=5000 --dump-dom "file://$tmp/check.html" > "$tmp/out.html" 2>"$tmp/log" || { tail "$tmp/log";exit 1; }
-sed -n 's|.*<body>RESULT\([a-zA-Z0-9+/=]*\)ENDRESULT</body>.*|\1|p' "$tmp/out.html" | base64 -d > "$tmp/role.kurocat"
-if [[ ! -s "$tmp/role.kurocat" ]]; then tail -c 400 "$tmp/out.html"; exit 1; fi
+# Wait for decoding and Blob export, not just the initial document load.
+python3 - "$tmp" <<'EOF_PY'
+from pathlib import Path
+import json, subprocess, sys, time, urllib.request
+tmp=Path(sys.argv[1])
+driver=subprocess.Popen(['chromedriver','--port=9537'])
+def request(path,payload):
+    body=json.dumps(payload).encode()
+    req=urllib.request.Request('http://127.0.0.1:9537/session'+path,body,{'Content-Type':'application/json'})
+    return json.load(urllib.request.urlopen(req,timeout=35))['value']
+try:
+    options={'args':['--headless','--disable-background-networking','--disable-gpu','--user-data-dir='+str(tmp/'profile')]}
+    for _ in range(40):
+        try:
+            session=request('',{'capabilities':{'alwaysMatch':{'browserName':'chrome','goog:chromeOptions':options}}})
+            break
+        except urllib.error.HTTPError as err:
+            raise RuntimeError(err.read())
+        except urllib.error.URLError:
+            time.sleep(.1)
+    else: raise RuntimeError('ChromeDriver failed to start')
+    sid='/'+session['sessionId']
+    request(sid+'/url',{'url':Path('Roles/RoleBuilder.html').resolve().as_uri()})
+    result=request(sid+'/execute/async',{'script':(tmp/'fixture.js').read_text(),'args':[]})
+    if 'error' in result: raise RuntimeError(result['error'])
+    (tmp/'role.kurocat').write_text(result['content'])
+finally:
+    driver.terminate()
+    driver.wait(timeout=10)
+EOF_PY
 cat > "$tmp/check.cpp" <<'EOF_CPP'
 #include "SkinSpec.hpp"
 #include <cassert>
