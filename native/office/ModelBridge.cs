@@ -231,28 +231,36 @@ namespace Wangzai.Office
                         throw new Notice("HTTP " + code + " · " + Failure(code));
                     }
                     using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                    using (var reader = new StreamReader(stream, Encoding.UTF8, true, 4096))
                     {
                         var parser = new Reply(delta);
-                        var chars = new char[4096];
-                        var line = new StringBuilder();
-                        int total = 0;
-                        while (true)
+                        // Read available bytes immediately. A Framework StreamReader may wait to
+                        // fill a character buffer while an SSE server is waiting for the next token.
+                        // LF cannot occur inside a UTF-8 codepoint. Decode only complete lines.
+                        var bytes = new byte[8192];
+                        using (var line = new MemoryStream())
                         {
-                            int n = await reader.ReadAsync(chars, 0, chars.Length).ConfigureAwait(false);
-                            token.ThrowIfCancellationRequested();
-                            if (n == 0) break;
-                            total += n;
-                            if (total > 16 * 1024 * 1024) throw new Notice("模型回复过长，请缩小提问范围。");
-                            for (int i = 0; i < n; ++i)
+                            int total = 0;
+                            while (true)
                             {
-                                if (chars[i] == '\r') continue;
-                                if (chars[i] != '\n') { line.Append(chars[i]); continue; }
-                                if (parser.Line(line.ToString())) return;
-                                line.Clear();
+                                int n = await stream.ReadAsync(bytes, 0, bytes.Length, token).ConfigureAwait(false);
+                                token.ThrowIfCancellationRequested();
+                                if (n == 0) break;
+                                total += n;
+                                if (total > 16 * 1024 * 1024) throw new Notice("模型回复过长，请缩小提问范围。");
+                                int start = 0;
+                                for (int i = 0; i < n; i++)
+                                {
+                                    if (bytes[i] != 10) continue;
+                                    line.Write(bytes, start, i - start);
+                                    string value = Encoding.UTF8.GetString(line.GetBuffer(), 0, (int)line.Length);
+                                    if (parser.Line(value.TrimEnd('\r').TrimStart('\uFEFF'))) return;
+                                    line.SetLength(0);
+                                    start = i + 1;
+                                }
+                                line.Write(bytes, start, n - start);
                             }
+                            if (line.Length != 0 && parser.Line(Encoding.UTF8.GetString(line.ToArray()).TrimEnd('\r').TrimStart('\uFEFF'))) return;
                         }
-                        if (line.Length != 0 && parser.Line(line.ToString())) return;
                         parser.End();
                     }
                 }

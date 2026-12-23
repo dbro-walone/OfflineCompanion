@@ -101,6 +101,7 @@ namespace Wangzai.Office
                     });
                     m.Handle(Send("1"));
                     Check((string)next("ai.delta")["text"] == "你好", "SSE decoding");
+                    Check(!server.IsCompleted, "model transport buffered the first event until disconnect");
                     release.Set();
                     next("ai.done");
                     server.GetAwaiter().GetResult();

@@ -11,8 +11,8 @@ function Invoke-OfficeCheck([string]$Argument) {
         Write-Host "PASS Office $Argument"
     } finally { $app.Dispose() }
 }
-Invoke-OfficeCheck '--self-test'
-Invoke-OfficeCheck '--ui-test'
+try { Invoke-OfficeCheck '--self-test' }
+finally { Invoke-OfficeCheck '--ui-test' }
 # Preserve dependency notices alongside the redistributable DLLs.
 $nuget=(Get-Content "$PSScriptRoot/obj/project.assets.json" -Raw | ConvertFrom-Json)
 $packages=$nuget.packageFolders.PSObject.Properties.Name | Select-Object -First 1
