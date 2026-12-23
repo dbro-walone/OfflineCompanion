@@ -3,6 +3,7 @@
 #include <cassert>
 #include <set>
 using namespace Gdiplus;
+#include "portrait_bundle.hpp"
 static const CLSID pngEncoder = {0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
 
 static void inputTest(const SkinSpec& skin,bool mouse,CatPhysics& rig,CatSettings& settings) {
@@ -47,6 +48,51 @@ static void importTest() {
     assert(lib.remove(id1) && !lib.find(id1) && lib.find(id2));
     SkinLibrary::customDir().clear();
     puts("PASS: installed two character packs, reloaded and removed independently");
+}
+
+static void portraitMenuTest() {
+    const std::wstring regular=CatSettings::registryPath();
+    CatSettings::portraitsOnly=true;
+    assert(regular!=CatSettings::registryPath());
+    auto instance=std::make_unique<AppState>();
+    auto& app=*instance;
+    app.settings.purrMode=2;
+    app.settings.alwaysHunt=true;
+    app.settings.usePortraitControls();
+    assert(!app.settings.footEasterEgg && !app.settings.tailEasterEgg && !app.settings.purrMode);
+    assert(!app.settings.alwaysHunt && !app.settings.skinSwapAnimation && app.settings.companionEnabled);
+    for(bool desk:{true,false}) {
+        SkinSpec role;
+        role.renderStyle=SkinRenderStyle::Pilot;
+        role.id=role.name=desk ? "Desk" : "Standing";
+        role.partTextureOptions.deskPose=desk;
+        app.skins.skins.push_back(std::move(role));
+    }
+    for(UINT i:{0u,1u}) {
+        app.settings.customSkin=app.skins.skins[i].id;
+        HMENU menu=CreatePopupMenu();
+        assert(menu);
+        appendPortraitMenu(menu,app);
+        for(UINT j:{0u,1u}) {
+            assert(GetMenuItemID(menu,j)==CMD_SKIN_SELECT_BASE+j);
+            const auto flags=GetMenuState(menu,CMD_SKIN_SELECT_BASE+j,MF_BYCOMMAND);
+            assert(flags!=UINT(-1) && bool(flags&MF_CHECKED)==(i==j));
+        }
+        assert(GetMenuState(menu,2,MF_BYPOSITION)&MF_SEPARATOR);
+        for(UINT id:{UINT(CMD_COAT_BASE),UINT(CMD_IMPORT_PORTRAIT),UINT(CMD_IMPORT_SKIN),
+                     UINT(CMD_PLUGIN_IMPORT),UINT(CMD_OPEN_SETTINGS)})
+            assert(GetMenuState(menu,id,MF_BYCOMMAND)==UINT(-1));
+        assert(GetMenuState(menu,CMD_TOGGLE_CLICKTHROUGH,MF_BYCOMMAND)!=UINT(-1));
+        assert(GetMenuState(menu,CMD_QUIT,MF_BYCOMMAND)!=UINT(-1));
+        assert(DestroyMenu(menu));
+        wchar_t tip[128]{};
+        fillTrayTipText(app,tip,_countof(tip));
+        assert(std::wstring(tip)==(i ? L"Standing" : L"Desk"));
+    }
+    app.settings.customSkin="stale";
+    assert(activeSkin(app).id=="Desk");
+    CatSettings::portraitsOnly=false;
+    puts("PASS: isolated portrait settings, two-pose menu, tray tips and fallback");
 }
 
 static void bundleTest() {
@@ -255,6 +301,8 @@ static void renderTests() {
 
     importTest();
     bundleTest();
+    portraitPackTest();
+    portraitMenuTest();
     expressiveTest();
     std::set<unsigned long long> hashes;
     Bitmap sheet(4*360,3*320,PixelFormat32bppPARGB);

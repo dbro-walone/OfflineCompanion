@@ -56,6 +56,12 @@ inline std::wstring pickLang(int lang, const std::wstring& zh, const std::wstrin
 }
 
 struct CatSettings {
+    // Chosen once, before loading any settings or opening the overlay.
+    inline static bool portraitsOnly=false;
+    static const wchar_t* registryPath() {
+        return portraitsOnly ? L"Software\\OfflineCompanionPortrait" : L"Software\\OfflineCompanionNative";
+    }
+
     kuropad::Preferences gamepad;
     bool showKeyBadges = true;
     bool showMouseBadges = true;
@@ -107,9 +113,22 @@ struct CatSettings {
     int posX = -99999;
     int posY = -99999;
 
+    void usePortraitControls() {
+        purrMode=0;
+        footEasterEgg=tailEasterEgg=alwaysHunt=skinSwapAnimation=false;
+        autoHeadphonesOnMusic=keyboardMarquee=overrideSkinIris=false;
+        customKeyboard.clear();
+        customSkinsDir.clear();
+        gamepad.mode=4;
+        obsCaptureMode=0;
+        runAsAdmin=false;
+        language=UI_LANG_ZH;
+    }
+
     void loadFromRegistry() {
+        if (portraitsOnly) showKeyBadges=showMouseBadges=false;
         HKEY hKey = nullptr;
-        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\OfflineCompanionNative", 0, KEY_READ, &hKey) != ERROR_SUCCESS) return;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, registryPath(), 0, KEY_READ, &hKey) != ERROR_SUCCESS) return;
         auto readDword = [&](const wchar_t* name, DWORD defVal) -> DWORD {
             DWORD val = defVal, sz = sizeof(val);
             if (RegQueryValueExW(hKey, name, nullptr, nullptr, (LPBYTE)&val, &sz) == ERROR_SUCCESS) return val;
@@ -136,8 +155,8 @@ struct CatSettings {
                 gamepad.load(layouts.c_str());
             }
         }
-        showKeyBadges    = readDword(L"ShowKeyBadges", 1) != 0;
-        showMouseBadges  = readDword(L"ShowMouseBadges", 1) != 0;
+        showKeyBadges    = readDword(L"ShowKeyBadges", portraitsOnly ? 0 : 1) != 0;
+        showMouseBadges  = readDword(L"ShowMouseBadges", portraitsOnly ? 0 : 1) != 0;
         showKeyLegends   = readDword(L"ShowKeyLegends", 1) != 0;
         footEasterEgg    = readDword(L"FootEasterEgg", 1) != 0;
         tailEasterEgg    = readDword(L"TailEasterEgg", 1) != 0;
@@ -271,7 +290,7 @@ struct CatSettings {
 
     void saveToRegistry() const {
         HKEY hKey = nullptr;
-        if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\OfflineCompanionNative", 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) != ERROR_SUCCESS) return;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, registryPath(), 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) != ERROR_SUCCESS) return;
         auto writeDword = [&](const wchar_t* name, DWORD val) {
             RegSetValueExW(hKey, name, 0, REG_DWORD, (const BYTE*)&val, sizeof(val));
         };
@@ -365,8 +384,9 @@ struct CatSettings {
         day = todayDateString();
         todayKeys = 0;
         petCount = 0;
+        if (portraitsOnly) return;
         HKEY hKey = nullptr;
-        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\OfflineCompanionNative", 0, KEY_READ, &hKey) != ERROR_SUCCESS) return;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, registryPath(), 0, KEY_READ, &hKey) != ERROR_SUCCESS) return;
         DWORD val = 0, sz = sizeof(val);
         if (RegQueryValueExW(hKey, L"PetCount", nullptr, nullptr, (LPBYTE)&val, &sz) == ERROR_SUCCESS) {
             petCount = (int)val;
@@ -387,8 +407,9 @@ struct CatSettings {
     }
 
     static void saveStatsToRegistry(const std::string& day, int todayKeys, int petCount) {
+        if (portraitsOnly) return;
         HKEY hKey = nullptr;
-        if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\OfflineCompanionNative", 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) != ERROR_SUCCESS) return;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, registryPath(), 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) != ERROR_SUCCESS) return;
         DWORD kVal = (DWORD)std::max(0, todayKeys);
         DWORD pVal = (DWORD)std::max(0, petCount);
         RegSetValueExW(hKey, L"TodayKeys", 0, REG_DWORD, (const BYTE*)&kVal, sizeof(kVal));
@@ -1020,7 +1041,7 @@ public:
         // or other plugins can show alert pupils without ever advancing `fastMouseDuration_` / dizzy.
         float mouseSpeed = std::hypot(engine.mouseVelocity.x, engine.mouseVelocity.y);
         huntdizzy::StepResult hd = huntdizzy::step(
-            dt, mouseSpeed, settings.alwaysHunt, isScruffDragging_,
+            dt, CatSettings::portraitsOnly ? 0.f : mouseSpeed, settings.alwaysHunt, isScruffDragging_,
             petHeadIntensity, petBodyIntensity,
             pluginMood, dizzyIntensity.value, sleepiness, angerIntensity.value,
             mouseHuntTarget_, fastMouseDuration_, dizzyTimer_

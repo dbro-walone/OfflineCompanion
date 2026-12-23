@@ -88,7 +88,10 @@ __CRT_UUID_DECL(IAudioMeterInformation, 0xc02216f6, 0x8c67, 0x4b5b,
 
 namespace {
 
-constexpr const wchar_t* APP_VERSION = L"1.9.3";
+#include "PortraitBundle.hpp"
+
+constexpr const wchar_t* APP_VERSION = L"1.9.4";
+constexpr const wchar_t* PORTRAIT_PROP = L"OfflineCompanionPortraitOnly";
 constexpr const wchar_t* VERSION_PROP = L"OfflineCompanionNativeVersion"; // set on the tray owner window so newer builds can take over older ones
 constexpr const wchar_t* TRAY_OWNER_CLASS = L"OfflineCompanionNativeTrayOwnerClass";
 constexpr const wchar_t* OVERLAY_CLASS = L"OfflineCompanionNativeOverlayWindowClass";
@@ -116,6 +119,12 @@ enum MenuCmd : UINT {
     CMD_OPEN_SETTINGS,
     CMD_PLUGIN_IMPORT,
     CMD_PLUGIN_OPEN_FOLDER,
+    CMD_PORTRAIT_TOPMOST,
+    CMD_PORTRAIT_OUTLINE,
+    CMD_PORTRAIT_HINTS,
+    CMD_PORTRAIT_SOUND,
+    CMD_PORTRAIT_PET,
+    CMD_PORTRAIT_SIZE = 1100,
     CMD_SKIN_SELECT_BASE = 4000,  // + index into AppState::skins.skins
     CMD_PLUGIN_TOGGLE_BASE = 6000,
     CMD_PLUGIN_DELETE_BASE = 7000,
@@ -558,7 +567,14 @@ void enableBestDpiAwareness() {
     }
 }
 
+const SkinSpec& activeSkin(const AppState& app);
 void fillTrayTipText(const AppState& app, wchar_t* buf, size_t cap) {
+    if (CatSettings::portraitsOnly) {
+        auto label=utf8ToWide(activeSkin(app).name);
+        if (!app.isVisible) label+=L"（已隐藏，双击显示）";
+        wcsncpy_s(buf,cap,label.c_str(),_TRUNCATE);
+        return;
+    }
     const wchar_t* tip = nullptr;
     if (app.settings.language == UI_LANG_EN) {
         tip = app.isVisible
@@ -577,7 +593,8 @@ void fillTrayTipText(const AppState& app, wchar_t* buf, size_t cap) {
 }
 
 void registerTrayIcon(AppState& app) {
-    if (!app.trayIcon) app.trayIcon = createCatTrayIcon();
+    if (!app.trayIcon) app.trayIcon = CatSettings::portraitsOnly
+        ? portrait_bundle::icon(activeSkin(app),32) : createCatTrayIcon();
     app.nid = {};
     app.nid.cbSize = sizeof(app.nid);
     app.nid.hWnd = app.menuOwnerHwnd ? app.menuOwnerHwnd : app.hwnd;
@@ -910,7 +927,9 @@ void setPetVisible(AppState& app, bool visible, bool showHintBalloon = false) {
         }
     }
     ensureTrayIcon(app);
-    if (!visible && showHintBalloon) {
+    if (!visible && showHintBalloon && CatSettings::portraitsOnly) {
+        showTrayBalloon(app,L"已隐藏",L"双击右下角的头像即可重新显示。");
+    } else if (!visible && showHintBalloon) {
         const int lang = app.settings.language;
         showTrayBalloon(app,
             pickLang(lang, L"OfflineCompanionNative \u5DF2\u9690\u85CF\u5230\u7CFB\u7EDF\u6258\u76D8", L"OfflineCompanionNative is hidden in the system tray", L"OfflineCompanionNative скрыт в системном трее"),
@@ -1261,6 +1280,10 @@ void housekeeping(AppState& app) {
             if (app.blockedForegroundSince <= 0.0) app.blockedForegroundSince = now;
             if (!app.warnedElevatedForeground && (fullscreenFg || (now - app.blockedForegroundSince >= 1.0))) {
                 app.warnedElevatedForeground = true;
+                if (CatSettings::portraitsOnly) {
+                    showTrayBalloon(app,L"键盘互动暂时不可用",L"当前窗口权限较高，切回普通窗口即可恢复。");
+                    return;
+                }
                 showTrayBalloon(app,
                     pickLang(app.settings.language, L"OfflineCompanionNative 听不到当前窗口的键盘", L"OfflineCompanionNative can't hear the keyboard in this window", L"OfflineCompanionNative не слышит клавиатуру в этом окне"),
                     pickLang(app.settings.language,
@@ -1302,7 +1325,8 @@ HWND createCatWindow(AppState& app, int x, int y) {
     int h = (int)std::round(CatPhysics::CanvasHeight * app.settings.scale);
     DWORD ex = catWindowExStyle(app);
     RECT outer = catOuterRect(nullptr, app.settings.obsCaptureMode, ex, w, h);
-    return CreateWindowExW(ex, OVERLAY_CLASS, L"OfflineCompanionNative", catWindowStyle(app.settings.obsCaptureMode),
+    const auto title=CatSettings::portraitsOnly ? utf8ToWide(activeSkin(app).name) : std::wstring(L"OfflineCompanionNative");
+    return CreateWindowExW(ex, OVERLAY_CLASS, title.c_str(), catWindowStyle(app.settings.obsCaptureMode),
         x + outer.left, y + outer.top, outer.right - outer.left, outer.bottom - outer.top,
         nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
 }
@@ -1437,6 +1461,7 @@ void applyOBSMode(AppState& app) {
 const SkinSpec& activeSkin(const AppState& app) {
     if (!app.settings.customSkin.empty())
         if (const SkinSpec* s = app.skins.find(app.settings.customSkin)) return *s;
+    if (CatSettings::portraitsOnly && !app.skins.skins.empty()) return app.skins.skins.front();
     return builtInSkin(app.settings.coatTheme);
 }
 
@@ -1677,7 +1702,7 @@ private:
 };
 
 void installCatDropSupport(AppState& app, HWND hwnd) {
-    if (!hwnd) return;
+    if (!hwnd || CatSettings::portraitsOnly) return;
     allowDropsWhenElevated(hwnd);
     DragAcceptFiles(hwnd, TRUE);
     // OLE IDropTarget provides live DragEnter/DragOver/DragLeave hover state for non-elevated runs.
@@ -4606,6 +4631,7 @@ SOFTWARE.
 }
 
 void showSettingsWindow(AppState& app) {
+    if (CatSettings::portraitsOnly) return;
     if (app.settingsWnd && IsWindow(app.settingsWnd)) {
         refreshSettingsWindow(app);
         ShowWindow(app.settingsWnd, SW_SHOWNORMAL);
@@ -4896,8 +4922,9 @@ void showSettingsWindow(AppState& app) {
     SetForegroundWindow(win);
 }
 
-void showContextMenu(AppState& app, POINT screenPt) {
-    HMENU menu = CreatePopupMenu();
+#include "PortraitMenu.hpp"
+
+static void appendFullMenu(HMENU menu,AppState& app) {
     const int lang = app.settings.language;
     auto tr = [&](const wchar_t* zh, const wchar_t* eng, const wchar_t* ru) -> const wchar_t* { return pickLang(lang, zh, eng, ru); };
 
@@ -5010,6 +5037,14 @@ void showContextMenu(AppState& app, POINT screenPt) {
     // 8. Quit OfflineCompanionNative
     AppendMenuW(menu, MF_STRING, CMD_QUIT, tr(L"\u9000\u51FA OfflineCompanionNative", L"Quit OfflineCompanionNative", L"Выйти из OfflineCompanionNative"));
 
+}
+
+void showContextMenu(AppState& app, POINT screenPt) {
+    HMENU menu=CreatePopupMenu();
+    if (!menu) return;
+    if (CatSettings::portraitsOnly) appendPortraitMenu(menu,app);
+    else appendFullMenu(menu,app);
+
     HWND menuOwner = app.menuOwnerHwnd ? app.menuOwnerHwnd : app.hwnd;
     app.inContextMenu = true;
     if (app.menuOwnerHwnd) {
@@ -5031,6 +5066,7 @@ void showContextMenu(AppState& app, POINT screenPt) {
     }
     app.inContextMenu = false;
     DestroyMenu(menu);
+    if (CatSettings::portraitsOnly && handlePortraitOption(app,cmd)) return;
 
     switch (cmd) {
         case CMD_TOGGLE_VISIBLE:
@@ -5039,7 +5075,9 @@ void showContextMenu(AppState& app, POINT screenPt) {
         case CMD_TOGGLE_CLICKTHROUGH:
             app.settings.fullClickThrough = !app.settings.fullClickThrough;
             app.settings.saveToRegistry();
-            if (app.settings.fullClickThrough) {
+            if (app.settings.fullClickThrough && CatSettings::portraitsOnly) {
+                showTrayBalloon(app,L"已开启鼠标穿透",L"按住 Alt 可拖动或右键点击，按 Ctrl+Alt+Shift+P 可关闭穿透。");
+            } else if (app.settings.fullClickThrough) {
                 showTrayBalloon(app,
                     pickLang(app.settings.language, L"OfflineCompanionNative \u5DF2\u5F00\u542F\u5B8C\u5168\u9F20\u6807\u7A7F\u900F", L"OfflineCompanionNative full click-through is on", L"OfflineCompanionNative: клики полностью проходят сквозь кота"),
                     pickLang(app.settings.language, L"\u53D6\u6D88\u65B9\u5F0F\uFF1A\u6309 Ctrl+Alt+Shift+P\uFF0C\u6216\u6309\u4F4F Alt \u952E\u53F3\u952E\u5C0F\u732B\uFF0C\u6216\u70B9\u53F3\u4E0B\u89D2\u6258\u76D8\u56FE\u6807", L"Turn it off: press Ctrl+Alt+Shift+P, hold Alt and right-click the cat, or click the tray icon", L"Как выключить: нажмите Ctrl+Alt+Shift+P, зажмите Alt и щёлкните ПКМ по коту или нажмите на значок в трее"));
@@ -5087,6 +5125,10 @@ void showContextMenu(AppState& app, POINT screenPt) {
             } else if (cmd >= CMD_SKIN_SELECT_BASE && cmd < CMD_SKIN_SELECT_BASE + CMD_SKIN_RANGE && cmd - CMD_SKIN_SELECT_BASE < app.skins.skins.size()) {
                 app.settings.overrideSkinIris = false;
                 app.settings.customSkin = app.skins.skins[cmd - CMD_SKIN_SELECT_BASE].id;
+                if (CatSettings::portraitsOnly) {
+                    SetWindowTextW(app.hwnd,utf8ToWide(activeSkin(app).name).c_str());
+                    updateTrayTip(app);
+                }
                 app.settings.saveToRegistry();
                 syncSkinSwapNow(app);
             } else if (cmd >= CMD_PLUGIN_TOGGLE_BASE && cmd < CMD_PLUGIN_TOGGLE_BASE + CMD_SKIN_RANGE && cmd - CMD_PLUGIN_TOGGLE_BASE < app.plugins.plugins.size()) {
@@ -5348,7 +5390,7 @@ void tickAndRender(AppState& app) {
                      isClassicBuiltIn,
                      curSkin.renderStyle == SkinRenderStyle::Beagle,
                      app.isDragging || app.inContextMenu || app.isRotating || app.activeResizeCorner >= 0, curSkin.isBiped());
-    app.keySound.updatePurrMood(std::max(app.physics.petHeadIntensity, app.physics.petBodyIntensity),
+    if (!CatSettings::portraitsOnly) app.keySound.updatePurrMood(std::max(app.physics.petHeadIntensity, app.physics.petBodyIntensity),
                                 app.physics.sleepiness,
                                 app.physics.lieIntensity.value,
                                 app.physics.angerIntensity.value,
@@ -5389,7 +5431,7 @@ void tickAndRender(AppState& app) {
             } else {
                 Pt cp = CatRenderer::canvasPointToCatSpace(rawCp, app.settings.flipHorizontal, app.settings.rotationDeg);
                 CatHitZone zone = CatRenderer::hitTest(cp, app.physics, activeSkin(app));
-                app.physics.updateTailHover(&cp);
+                if (!CatSettings::portraitsOnly) app.physics.updateTailHover(&cp);
                 if (app.pluginRuntime.hasActivePlugins()) {
                     int pZone = CatRenderer::hitTestPluginHoverZone(cp, app.physics, curSkin);
                     bool hoverCat = (pZone == 1 || pZone == 2);
@@ -6205,7 +6247,10 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (app && wParam == HOTKEY_CLICKTHROUGH_ID) {
                 app->settings.fullClickThrough = !app->settings.fullClickThrough;
                 app->settings.saveToRegistry();
-                if (app->settings.fullClickThrough) {
+                if (CatSettings::portraitsOnly) {
+                    showTrayBalloon(*app,app->settings.fullClickThrough ? L"已开启鼠标穿透" : L"已关闭鼠标穿透",
+                                    L"按 Ctrl+Alt+Shift+P 切换穿透，按住 Alt 可拖动或右键点击。");
+                } else if (app->settings.fullClickThrough) {
                     showTrayBalloon(*app,
                         pickLang(app->settings.language, L"OfflineCompanionNative \u5DF2\u5F00\u542F\u5B8C\u5168\u9F20\u6807\u7A7F\u900F", L"OfflineCompanionNative full click-through is on", L"OfflineCompanionNative: клики полностью проходят сквозь кота"),
                         pickLang(app->settings.language, L"\u518D\u6B21\u6309 Ctrl+Alt+Shift+P \u6216\u6309\u4F4F Alt \u53F3\u952E\u5C0F\u732B\u5373\u53EF\u53D6\u6D88", L"Press Ctrl+Alt+Shift+P again or hold Alt and right-click the cat to turn it off", L"Чтобы выключить, снова нажмите Ctrl+Alt+Shift+P или зажмите Alt и щёлкните ПКМ по коту"));
@@ -6283,7 +6328,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
         case WM_DROPFILES:
             // A .kurocat dropped onto the cat is imported and worn right away.
-            if (app) importDroppedFiles(*app, (HDROP)wParam);
+            if (app && !CatSettings::portraitsOnly) importDroppedFiles(*app, (HDROP)wParam);
             else DragFinish((HDROP)wParam);
             return 0;
 
@@ -6321,6 +6366,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     if (app->trayIcon) { DestroyIcon(app->trayIcon); app->trayIcon = nullptr; }
                     if (app->menuOwnerHwnd) {
                         UnregisterHotKey(app->menuOwnerHwnd, HOTKEY_CLICKTHROUGH_ID);
+                        RemovePropW(app->menuOwnerHwnd, PORTRAIT_PROP);
                         RemovePropW(app->menuOwnerHwnd, VERSION_PROP);
                         DestroyWindow(app->menuOwnerHwnd);
                         app->menuOwnerHwnd = nullptr;
@@ -6491,6 +6537,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     // Enable best available DPI awareness (Per-Monitor V2 on Win10/11, Per-Monitor on Win8.1, System DPI on Win7)
     enableBestDpiAwareness();
 
+    const auto exe=getCurrentExePath();
+    CatSettings::portraitsOnly=portrait_bundle::requested(exe);
     const int myVersion = versionToNumber(APP_VERSION);
     const bool forceTakeover = commandLineHasFlag(L"--takeover");   // admin relaunch
     const bool noElevate = commandLineHasFlag(L"--no-elevate");
@@ -6515,7 +6563,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         }
         if (owner) {
             int runningVersion = (int)(INT_PTR)GetPropW(owner, VERSION_PROP);
-            bool replace = forceTakeover || runningVersion < myVersion;
+            const bool otherMode=(GetPropW(owner,PORTRAIT_PROP)!=nullptr)!=CatSettings::portraitsOnly;
+            bool replace = forceTakeover || runningVersion < myVersion || (otherMode && runningVersion==myVersion);
             if (!replace || !shutDownRunningInstance(owner, 6000)) {
                 PostMessageW(owner, WM_WAKE_EXISTING, 0, 0);
                 if (hMutex) CloseHandle(hMutex);
@@ -6528,16 +6577,19 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     AppState app;
     g_app = &app;
     app.settings.loadFromRegistry();
+    if (CatSettings::portraitsOnly) app.settings.usePortraitControls();
     app.keySound.configure(app.settings.keySoundProfile, app.settings.keySoundVolume);
     app.keySound.configurePurr(app.settings.purrMode, app.settings.keySoundVolume);
     SkinLibrary::customDir() = utf8ToWide(app.settings.customSkinsDir);
     KeyboardLayout::levelKeyboard() = app.settings.levelKeyboard;
     CatSettings::loadStatsFromRegistry(app.statsDay, app.input.totalKeystrokesToday, app.physics.totalPetSessions);
     app.lastSavedPetSessions = app.physics.totalPetSessions;
-    app.skins.reload();
-    app.kbLibrary.reload();
-    app.plugins.reload();
-    syncPluginRuntimeAndSignals(app);
+    if (!CatSettings::portraitsOnly) {
+        app.skins.reload();
+        app.kbLibrary.reload();
+        app.plugins.reload();
+        syncPluginRuntimeAndSignals(app);
+    }
     app.isElevated = isCurrentProcessElevated();
 
     // Manual launches can hand over to an elevated copy. If the user declines, carry on
@@ -6557,20 +6609,32 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     HRESULT oleHr = OleInitialize(nullptr);
     app.oleInitialized = SUCCEEDED(oleHr);
     HRESULT comHr = app.oleInitialized ? S_OK : CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    app.passwordFocus.start();
 
     Gdiplus::GdiplusStartupInput gdipInput;
     ULONG_PTR gdipToken = 0;
     Gdiplus::GdiplusStartup(&gdipToken, &gdipInput, nullptr);
 
-    companion::portrait = companion::cropPortrait(SkinLibrary::baseDir()+L"\\portrait.png");
-
-    if (activateBundledSkin(app.skins, app.settings, getCurrentExePath()))
-        app.settings.saveToRegistry();
+    if (CatSettings::portraitsOnly) {
+        if (!portrait_bundle::load(exe,app.skins,app.settings.customSkin)) {
+            MessageBoxW(nullptr,L"无法读取 Roles\\Desk.role。请完整解压下载包，保留程序旁的 Roles 文件夹。",
+                        L"未找到有效的伏案造型",MB_OK | MB_ICONWARNING);
+            g_app=nullptr;
+            Gdiplus::GdiplusShutdown(gdipToken);
+            if (app.oleInitialized) OleUninitialize();
+            else if (SUCCEEDED(comHr)) CoUninitialize();
+            if (hMutex) CloseHandle(hMutex);
+            return 1;
+        }
+    } else {
+        companion::portrait = companion::cropPortrait(SkinLibrary::baseDir()+L"\\portrait.png");
+        if (activateBundledSkin(app.skins, app.settings, exe))
+            app.settings.saveToRegistry();
+    }
+    app.passwordFocus.start();
     app.physics.skinSwap.seed(activeSkin(app), static_cast<int>(app.settings.eyeTheme), app.settings.overrideSkinIris);
 
     // Refresh auto-start exe path if user enabled auto-start and moved OfflineCompanionNative.exe
-    if (isAutoStartEnabled()) {
+    if (!CatSettings::portraitsOnly && isAutoStartEnabled()) {
         setAutoStartEnabled(true);
     }
 
@@ -6654,6 +6718,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     if (app.menuOwnerHwnd) {
         SetLayeredWindowAttributes(app.menuOwnerHwnd, 0, 0, LWA_ALPHA);
         SetPropW(app.menuOwnerHwnd, VERSION_PROP, (HANDLE)(INT_PTR)myVersion);
+        if (CatSettings::portraitsOnly) SetPropW(app.menuOwnerHwnd,PORTRAIT_PROP,(HANDLE)(INT_PTR)1);
         // When elevated, UIPI would drop messages from the (non-elevated) taskbar and from a
         // re-launched OfflineCompanionNative. Explicitly allow the few messages we rely on.
         const UINT allowed[] = { WM_TRAYICON, WM_WAKE_EXISTING, WM_REQUEST_QUIT };
