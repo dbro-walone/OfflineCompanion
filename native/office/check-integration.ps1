@@ -6,6 +6,21 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class DeskWindows {
+    [DllImport("kernel32.dll", SetLastError=true)] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", SetLastError=true)] private static extern bool GetExitCodeProcess(IntPtr process,out uint code);
+    [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(IntPtr handle,uint ms);
+    public static IntPtr Track(uint pid) {
+        IntPtr h = OpenProcess(0x101000, false, pid); // SYNCHRONIZE and QUERY_LIMITED_INFORMATION only
+        if(h == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+        return h;
+    }
+    public static uint WaitForCode(IntPtr h) {
+        uint code;
+        if(WaitForSingleObject(h, 12000)!=0) throw new TimeoutException("Process did not exit");
+        if(!GetExitCodeProcess(h,out code)) throw new System.ComponentModel.Win32Exception();
+        return code;
+    }
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern IntPtr FindWindow(string cls,string title);
     public static IntPtr ByClass(string cls) { return FindWindow(cls,null); }
     public static IntPtr ByTitle(string title) { return FindWindow(null,title); }
@@ -24,8 +39,10 @@ $parts=@{}
 foreach ($part in 'helmet','happy','jacket','upperArm','forearm','glove','wavePalm','press','trouser','boot') { $parts[$part]=$image }
 @{formatVersion=2;name='Desk';renderStyle='pilot';palette=@{body='#2185bc'};partTextures=$parts;partTextureOptions=@{deskPose=$true}} |
     ConvertTo-Json -Depth 5 -Compress | Set-Content "$root/Roles/Desk.role" -Encoding utf8NoBOM
+$officeHandle = $petHandle = [IntPtr]::Zero
 $pet = Start-Process "$root/Test-Pure.exe" -ArgumentList '--no-elevate' -PassThru
 try {
+    $petHandle = [DeskWindows]::Track($pet.Id)
     for ($n=0; $n -lt 120; ++$n) {
         $overlay=[DeskWindows]::ByClass('OfflineCompanionNativeOverlayWindowClass')
         $owner=[DeskWindows]::ByClass('OfflineCompanionNativeTrayOwnerClass')
@@ -37,16 +54,25 @@ try {
     [uint32]$officePid=0
     [void][DeskWindows]::GetWindowThreadProcessId($panel,[ref]$officePid)
     if (!$officePid -or $officePid -eq $pet.Id -or [DeskWindows]::IsWindowVisible($panel)) { throw 'Office must start separately and hidden' }
+    # Hold explicit query handles before the parent requests shutdown. Looking
+    # up Office by PID after it exits may yield a null ExitCode in PowerShell.
+    $officeHandle = [DeskWindows]::Track($officePid)
     $hostProcess = Get-Process -Id $officePid
+    Write-Host "PASS Office ready and hidden, pet=$($pet.Id) helper=$officePid"
     foreach ($visible in $true,$false) {
         if (![DeskWindows]::PostMessage($overlay,0x203,[IntPtr]1,[IntPtr]0)) { throw 'Double-click delivery failed' }
         for ($n=0; $n -lt 60 -and [DeskWindows]::IsWindowVisible($panel) -ne $visible; ++$n) { Start-Sleep -Milliseconds 150 }
         if ([DeskWindows]::IsWindowVisible($panel) -ne $visible -or $hostProcess.HasExited -or ![DeskWindows]::IsWindowVisible($overlay)) { throw 'Floating window did not toggle' }
     }
     [void][DeskWindows]::PostMessage($owner,0x8005,[IntPtr]0,[IntPtr]0)
-    if (!$pet.WaitForExit(12000) -or $pet.ExitCode -ne 0 -or !$hostProcess.WaitForExit(12000) -or $hostProcess.ExitCode -ne 0) { throw 'Unclean shutdown' }
+    $nativeCode = [DeskWindows]::WaitForCode($petHandle)
+    $helperCode = [DeskWindows]::WaitForCode($officeHandle)
+    if ($nativeCode -ne 0 -or $helperCode -ne 0) { throw "Shutdown: native=$nativeCode office=$helperCode" }
     Write-Host 'PASS Pure overlay, Office process registration, show, hide and shutdown'
 } finally {
     if (!$pet.HasExited) { $pet.Kill() }
     $pet.Dispose()
+    foreach ($h in $officeHandle,$petHandle) {
+        if ($h -ne [IntPtr]::Zero) { [void][DeskWindows]::CloseHandle($h) }
+    }
 }

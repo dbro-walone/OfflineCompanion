@@ -52,7 +52,7 @@ namespace Wangzai.Office
             parent = hwnd;
             test = smoke;
             ExitCode = test ? 1 : 0;
-            Text = "旺仔 · 快捷办公";
+            Text = "旺仔 · 正在加载快捷办公";
             ShowInTaskbar = false;
             TopMost = true;
             AutoScaleMode = AutoScaleMode.None;
@@ -221,6 +221,7 @@ namespace Wangzai.Office
             if (type == "ready")
             {
                 ready = true;
+                Text = "旺仔 · 快捷办公";
                 status.Visible = false;
                 if (pending != null) { Post(pending); pending = null; }
                 if (Visible) browser.Focus();
