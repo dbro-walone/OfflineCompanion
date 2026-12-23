@@ -681,6 +681,7 @@ public:
 
     void triggerKeyDown(PhysicalKey key, const CatSettings& settings, bool douniTyping = false,
                         const std::unordered_set<PhysicalKey>* activeKeys = nullptr, const std::wstring& badgeLabel = {}) {
+        officeCue.interrupt();
         double now = nowSeconds();
         PhysicalKey vk = visualKeyOf(key);
         keyGlow[vk] = 1.0f;
@@ -774,6 +775,7 @@ public:
     void triggerMouseClick(int button, bool isDown, const CatSettings& settings, bool douniSkin = false) {
         sleepiness = 0.0f;
         if (isDown) {
+            officeCue.interrupt();
             double now = nowSeconds();
             if (douniSkin) {
                 douniSlapTimer = 0.0f;

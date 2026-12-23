@@ -10,7 +10,11 @@ static void inputTest(const SkinSpec& skin,bool mouse,CatPhysics& rig,CatSetting
     InputEngine input;
     settings.tabletMode=2;
     if(mouse) {
+        rig.officeCue.request(OfficeCue::Drink,nowSeconds());
+        rig.officeCue.step(nowSeconds(),1.f/60,false);
+        assert(rig.officeCue.active());
         rig.triggerMouseClick(0,true,settings);
+        assert(!rig.officeCue.active() && rig.officeCue.action==OfficeCue::None);
         input.leftMouseDown=true;
     } else {
         input.activeKeys={PhysicalKey::A,PhysicalKey::L};
@@ -252,6 +256,7 @@ static void expressiveTest() {
         input.activeKeys={key};
         input.pressedOrder={key};
         rig.triggerKeyDown(key,settings);
+        assert(!rig.officeCue.active() && rig.officeCue.action==OfficeCue::None);
         assert(rig.keyGlow.at(key)>.99f);
         int landed=-1;
         for(int frame=0;frame<24;frame++) {

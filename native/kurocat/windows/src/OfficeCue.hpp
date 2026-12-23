@@ -17,6 +17,9 @@ struct OfficeCue {
         if (action != None) requested = now;
     }
 
+    // Source events also cover a quick tap released between two frames.
+    // Keep pose weights so the existing rig can blend out continuously.
+    void interrupt() { action = None; started = -1; }
     bool active() const { return action != None && started >= 0; }
     bool animating() const { return action != None || smile > 0 || focus > 0; }
 
