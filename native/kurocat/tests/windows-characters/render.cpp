@@ -230,9 +230,17 @@ static void expressiveTest() {
     // Interrupt a held cup or a raised palm with the far key. Exercise
     // the same event handler, hit poses and GDI+ layers as the window.
     skin.partTextureOptions.deskPose=true;
-    for(bool sip:{false,true}) {
+    for(bool office:{false,true}) for(bool sip:{false,true}) {
         CatPhysics rig;
         rig.skinSwap.seed(skin);
+        if(office) {
+            // Start the same command as the office window. Seed the peak
+            // pose below so timing assertions do not depend on wall time.
+            const double now=nowSeconds();
+            rig.officeCue.request(sip ? OfficeCue::Drink : OfficeCue::Wave,now);
+            rig.officeCue.step(now,1.f/60,false);
+            assert(rig.officeCue.active());
+        }
         rig.greeting.value=sip?0.f:1.f;
         rig.characterCues.wavePhase=.55f;
         rig.characterCues.drink=sip?1.f:0.f;
@@ -250,6 +258,7 @@ static void expressiveTest() {
             rig.step(1.f/60,RECT{0,0,360,320},input,settings,false,false,false,false,false,true);
             const auto p=biped::poseFor(rig,skin);
             if(frame==0) {
+                assert(!rig.officeCue.active());
                 assert(rig.leftPawTyping && rig.characterCues.hover[0].valid);
                 assert(!biped::withinRadius(p.limb[0].cuff,prev.limb[0].cuff,.01f));
             }
@@ -266,7 +275,7 @@ static void expressiveTest() {
         assert(landed>=0 && landed<=(sip?9:14));
     }
     skin.partTextureOptions.deskPose=false;
-    puts("PASS: desk wave and drink interrupted by a native key with immediate feedback");
+    puts("PASS: native and office wave/refreshment interrupted by a key with immediate feedback");
     skin.partTextures.erase("grip");
     CatPhysics legacy;
     legacy.skinSwap.seed(skin);

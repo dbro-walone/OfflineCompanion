@@ -4,10 +4,19 @@
 // plugins and general skin editor are deliberately outside this menu.
 static constexpr int portraitSizes[]={75,100,125,150,200};
 
+static void officeUnavailable(AppState& app) {
+    showTrayBalloon(app,L"办公浮窗暂不可用",L"请完整解压 Office 文件夹，并确认已安装 WebView2。双击可重试。");
+}
+
 static void appendPortraitMenu(HMENU menu,const AppState& app) {
     auto item=[](HMENU target,UINT id,const wchar_t* label,bool checked) {
         AppendMenuW(target,MF_STRING | (checked ? MF_CHECKED : 0),id,label);
     };
+    if (app.office.installed()) {
+        AppendMenuW(menu,MF_STRING,CMD_OFFICE_SHOW,L"快捷办公\tAlt+W");
+        AppendMenuW(menu,MF_STRING,CMD_OFFICE_ADDRESS,L"称呼设置…");
+        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+    }
     const auto& cfg=app.settings;
     for(size_t i=0;i<app.skins.skins.size();++i) {
         const auto& s=app.skins.skins[i];
@@ -47,6 +56,11 @@ static bool handlePortraitOption(AppState& app,UINT cmd) {
         applyWindowScaleAndPosition(app,true);
     } else {
         switch(cmd) {
+            case CMD_OFFICE_SHOW:
+            case CMD_OFFICE_ADDRESS:
+                if (!app.office.request(app.hwnd,cmd==CMD_OFFICE_SHOW ? OfficeBridge::Show : OfficeBridge::Address))
+                    officeUnavailable(app);
+                return true;
             case CMD_PORTRAIT_TOPMOST:
                 cfg.alwaysOnTop=!cfg.alwaysOnTop;
                 applyWindowScaleAndPosition(app,false);

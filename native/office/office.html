@@ -1,0 +1,1076 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>旺仔桌宠 · 快捷办公与 AI 助手</title>
+<style>*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{color-scheme:light;--ink:#1e2c46;--sub:#62728b;--muted:#8190a5;--blue:#2869e7;--soft:#ebf2ff;--line:#e3eaf2;--r:15px;--pw:474px;--bh:584px;--pet:245px}
+html,body{height:100%;margin:0;overscroll-behavior:none}
+body{color:var(--ink);font:15px/1.55 "Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC",sans-serif;overflow:hidden;background:#b8d9f5;user-select:none}
+button,input,textarea,select{font:inherit;color:inherit;border:0;margin:0;background:none;outline:none;min-width:0}
+button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0;transition:background-color .16s,transform .16s,box-shadow .16s,color .16s;flex-shrink:0}
+button:active{transform:scale(.96)}
+button:disabled{opacity:.47;cursor:default}
+button:focus-visible{outline:3px solid #549aff93;outline-offset:2px}
+textarea{resize:none;display:block;user-select:text;line-height:1.68}
+input,textarea,select{width:100%;font-size:15px}
+input::placeholder,textarea::placeholder{color:#8491a7}
+svg{display:block;flex:none;overflow:visible}
+[hidden]{display:none!important}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-thumb{background:#cbd6e590;border-radius:4px}
+#office{width:var(--pw);height:100%;position:relative;display:flex;flex-direction:column;overflow:hidden;background:linear-gradient(136deg,#fffffffa,#f7fafff3 65%,#f4f8ffef);border:1.25px solid #ffffff;border-radius:26px;box-shadow:0 28px 65px -21px #194b8770,0 5px 19px #3158801c,inset 0 1px 1px #fff;backdrop-filter:blur(32px);transform-origin:100% 94%;transition:opacity .2s,transform .29s cubic-bezier(.3,1,.38,1)}
+#bar,.row,.f,.headname,.right,.between,.tabs,.item,.chip,.assign{display:flex;align-items:center}
+.between,#bar{justify-content:space-between}
+.f{gap:9px}.right{gap:8px;justify-content:flex-end}.wrap{flex-wrap:wrap}
+#bar{padding:17px 19px 15px 23px;cursor:grab;touch-action:none;flex:none;min-height:65px}
+#bar:active{cursor:grabbing}
+.headname{font-weight:650;letter-spacing:.015em;font-size:19px;gap:10px;line-height:1.2}
+#bar .right{gap:4px}
+.headname .icon{margin-left:-8px}
+.icon{height:32px;width:32px;border-radius:9px;color:#657792;position:relative}
+.icon:hover,.icon.active{color:var(--blue);background:#e8f0ff}
+.icon.active:before{content:'';position:absolute;border-radius:10px;width:5px;height:5px;background:var(--blue);top:2px;right:2px}
+#page{padding:1px 23px 20px;overflow:auto;flex:1;min-height:0;scrollbar-gutter:auto;overscroll-behavior:contain}
+#page.home,#page.ai{display:flex;flex-direction:column}
+.enter{animation:fade .23s both}
+@keyframes fade{from{opacity:.3;transform:translateY(5px)}}
+.composer{padding:13px 13px 10px 15px;flex:none;background:linear-gradient(white,#fff) padding-box,linear-gradient(115deg,#84b4ff,#b1c9fa 46%,#c3b8ff) border-box;border:1.5px solid transparent;border-radius:17px;box-shadow:0 2px 7px #376dde0a,0 0 0 3px #4284ff07;transition:box-shadow .2s}
+.composer:focus-within{box-shadow:0 0 0 3px #4583fa18,0 5px 12px #346bd309;border-color:#77a5fa}
+.composer textarea{height:49px;padding:0;line-height:1.5;font-size:16px}
+.composer .between{margin-top:7px}
+.mode{font-size:13px;gap:5px;color:var(--blue);font-weight:500;border-radius:8px;padding:5px 7px;background:#f0f5ff}
+.mode:hover{background:#dfeaff}
+.send{width:34px;height:34px;border-radius:11px;background:linear-gradient(145deg,#568eff,#2465ed);color:white;box-shadow:0 3px 8px #376fe333}
+.send:hover,.primary:hover{box-shadow:0 5px 11px #3268cc36;filter:brightness(1.04)}
+.send.stop{background:#425676}
+.link,.minor{color:var(--blue);font-size:14px;gap:4px;font-weight:500;border-radius:7px;padding:4px 1px}
+.minor{font-size:13px;color:var(--sub)}
+.link:hover,.minor:hover{color:#0a52d5}
+.mini{font-size:13px;color:var(--sub)}
+.quick{display:flex;justify-content:space-between;flex:none;margin:19px -5px 16px}
+.quick button{font-size:14px;gap:7px;flex:1;flex-direction:column;font-weight:500;color:#34455e;padding:4px 0}
+.quick .tile{width:46px;height:46px;border-radius:15px;box-shadow:0 2px 4px #22346408;display:grid;place-items:center;transition:transform .22s}
+.tile svg{filter:drop-shadow(0 2px 1.3px #304d7936)}
+.quick button:hover .tile{transform:translateY(-3px) rotate(-5deg)}
+.quick button:hover{color:var(--blue)}
+.tabs{gap:22px}.tabs button{position:relative;font-weight:500;height:42px;color:var(--sub);gap:6px}
+.tabs button.selected{font-weight:650;color:var(--ink)}
+.count{color:#3173e9;background:#e9f1ff;font-weight:600;min-width:21px;padding:0 6px;font-size:13px;border-radius:7px;line-height:20px}
+.tabs .selected:after{content:'';position:absolute;height:3px;width:24px;bottom:-1px;border-radius:4px;background:var(--blue);left:calc(50% - 12px)}
+.listhead{border-bottom:1px solid var(--line);flex:none}
+#items{overflow:auto;flex:1;min-height:62px;margin:6px -6px 10px;padding:0 3px}
+.item{gap:11px;min-height:43px;margin:2px 0;border-radius:10px;padding:0 5px}
+.item:hover{background:#eaf1fb}
+.check{width:19px;height:19px;color:white;border:1.6px solid #9aaac1;border-radius:50%}
+.check:hover{background:#e2edff;border-color:#649af8}
+.check.yes{background:#6c9df1;border-color:transparent}
+.title{flex:1;min-width:0;text-align:left;justify-content:flex-start;line-height:1.48;font-size:15px;overflow:hidden;padding:10px 0}
+.title span{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+.done .title{color:#8797ae;text-decoration:line-through}
+.when{color:#547099;font-size:13px;gap:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.when.soon{color:#dc722e;background:#ffefe3;padding:3px 7px;border-radius:8px}
+.when.past{color:#cf565c}
+.skillstrip{border-top:1px solid var(--line);padding-top:13px;flex:none}
+.label{font-size:15px;font-weight:650;gap:7px}
+.label svg,#mode svg:first-child,.badgeIcon{color:#526cf6}
+.chips{display:flex;gap:7px;margin-top:10px;padding:1px 0 2px;flex-wrap:wrap}
+.chip{color:#3b5173;justify-content:center;gap:5px;white-space:nowrap;padding:6px 10px;font-size:14px;line-height:21px;border-radius:10px;background:#fff;border:1px solid #dbe4f1;box-shadow:0 1px 2px #26477907}
+.chip:hover,.chip.sel{background:#e7efff;border-color:#b3cdff;color:#2a67db}
+.chip svg{color:#5476c2}
+.skillstrip .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.skillstrip .chip{flex:1;padding:6px 7px}
+#pop{position:fixed;z-index:15;min-width:156px;overflow:auto;max-height:min(80dvh,410px);padding:5px;border-radius:15px;box-shadow:0 12px 36px #21446c32,0 0 0 1px #5888af18;background:#fff}
+#pop button{display:flex;justify-content:flex-start;width:100%;gap:9px;padding:8px 12px;text-align:left;font-size:14px;border-radius:10px}
+#pop button:hover,#pop button.sel{color:var(--blue);background:#eff5ff}
+#pop .hint{padding:5px 12px}
+#alert{position:fixed;z-index:20;top:85px;right:24px;display:none;max-width:340px;background:#fff;border-radius:19px;box-shadow:0 18px 55px #18366238;padding:16px 18px;overflow-wrap:anywhere}
+#alert.shown{display:block;animation:fade .22s}
+#alert .av{width:46px;height:46px;object-fit:contain}
+#alert .actions{margin-top:13px}
+#alert .actions button{padding:6px 12px;font-size:14px;min-height:0}
+
+#hint{font-size:13px;color:var(--blue);padding:5px 9px 0;white-space:pre-wrap}
+#hint:not([hidden])+.quick{margin-top:7px;margin-bottom:10px}
+.field{display:block;margin:11px 0 18px}
+.field>span,.subhead{display:block;font-size:14px;color:#435875;font-weight:600;margin-bottom:8px}
+.subhead{display:flex;margin-bottom:11px}
+.control,#minutes,.draftrow textarea{user-select:text;border-radius:12px;padding:10px 12px;background:#fff;border:1px solid #d9e2ee}
+.control:focus,#minutes:focus,.draftrow textarea:focus{border-color:#759ef1;box-shadow:0 0 0 3px #4385ff12}
+.switch{width:42px;height:25px;border-radius:20px;background:#d1dae6;justify-content:flex-start;padding:3px}
+.switch:before{content:'';width:19px;height:19px;border-radius:50%;background:white;box-shadow:0 2px 4px #35527222;transition:transform .18s}
+.switch[aria-checked=true]{background:#3978ef}
+.switch[aria-checked=true]:before{transform:translateX(17px)}
+.actions{display:flex;align-items:center;gap:12px;justify-content:flex-end;margin-top:16px}
+.actions button{flex:1}
+.primary,.secondary{border-radius:11px;font-weight:550;min-height:41px;padding:9px 17px;line-height:1.4}
+.primary{background:linear-gradient(#4884fa,#2b6ae9);color:#fff;box-shadow:0 2px 3px #3251b21c}
+.secondary{background:white;border:1px solid #dbe4f1;color:#4c6284}
+.secondary:hover{border-color:#8aa9e8}
+.wide{width:100%}.tail{margin-top:15px}.danger,.danger:hover{color:#c5535a}
+.error{font-size:14px;color:#c94252;min-height:19px;margin-top:11px}
+.good{color:#14845c}
+.empty{display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:14px;height:100%;min-height:60px}
+.middle{text-align:center}
+.ring{width:205px;height:205px;display:grid;place-items:center;margin:12px auto 24px;border-radius:50%;box-shadow:0 10px 36px #225eb31c;background:conic-gradient(#578ffe,#45b5ff var(--amount),#e5edfb var(--amount))}
+.ring>div{width:189px;height:189px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#fff}
+.ring b{font:550 45px/1.35 'Segoe UI',Arial;letter-spacing:-.04em;color:#263f67;font-variant-numeric:tabular-nums}
+.ring small{font-size:14px;color:var(--sub)}
+.center{justify-content:center}.mtop{margin-top:16px}
+#minutes{width:81px;padding:6px 9px}
+.chips.center{gap:10px}
+.block{background:#ffffffbd;border:1px solid var(--line);box-shadow:0 2px 6px #20497604;border-radius:16px;margin:15px 0;padding:17px}
+.block .label{display:flex;align-items:center;gap:6px}
+.block .chips{gap:5px}
+.block .chip{font-size:13px;padding:5px 8px}
+.smallpad{padding:0 14px}
+.expl,.notice{padding:12px 14px;border-radius:13px;background:#eaf1fcac;color:#526981;font-size:14px;margin:14px 0;line-height:1.7;overflow-wrap:anywhere}
+.notice{display:flex;align-items:center;gap:7px;margin:1px 0 12px;color:#41639a;font-size:13px}
+.info{margin:16px 1px;font-size:14px;color:#485d7a;line-height:1.85}
+.lineitem{border-bottom:1px solid var(--line);min-height:51px;border-radius:0;gap:10px}
+.lineitem:last-child{border-bottom:none}
+.grow{flex:1;width:100%;justify-content:flex-start;gap:10px;text-align:left;overflow-wrap:anywhere}
+.grow>svg:first-child,.suggest>svg:first-child{color:#467eef}
+.grow .mini,.suggest>svg:last-child{margin-left:auto}
+.grow:hover,.suggest:hover{color:var(--blue)}
+.grow>svg:last-child,.suggest>svg:last-child{color:#8297b1}
+#library .grow{padding:8px}
+.tag{font-size:12px;line-height:1.5;display:inline-block;border:1px solid #dce6fb;border-radius:7px;padding:2px 6px;background:#edf3ff;color:#496fd1;font-weight:500}
+#chatlog{overflow:auto;padding:3px 7px 8px 2px;margin-right:-6px;flex:1;min-height:145px}
+#writer{margin-top:6px}#writer .tools{margin-bottom:6px}
+#writer .composer textarea{height:51px}
+.aiExtras{padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.aiExtras .mode{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:175px}
+.aiExtras .mode svg{display:inline-block;vertical-align:-2px;margin:0 4px}
+.hello{text-align:center;margin:12px 0 20px}
+.hello span,.medal{display:inline-grid;width:56px;height:56px;border-radius:20px;place-items:center;color:#5e65ef;background:linear-gradient(155deg,#ddebff,#ece7ff)}
+.medal{width:42px;height:42px;border-radius:14px;flex:none}
+.hello .mini{display:-webkit-box;overflow:hidden;overflow-wrap:anywhere;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+h2{font-size:19px;margin:9px 0 6px}
+.suggest{background:#fff;border:1px solid #e1e9f6;border-radius:11px;width:100%;padding:9px 12px;gap:10px;font-size:14px;justify-content:flex-start;margin-bottom:7px}
+.chatrow{display:flex;flex-direction:column;margin:9px 0 13px;align-items:start}
+.chatrow.me{align-items:end}
+.author{font-weight:550;color:#5a6f9c;font-size:13px;display:flex;gap:5px;align-items:center;margin-bottom:6px}
+.msg{background:#fff;border:1px solid var(--line);font-size:15px;padding:10px 13px;border-radius:3px 14px 14px;line-height:1.75;max-width:96%;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.me .msg{background:#e3eeff;border:0;border-radius:14px 3px 14px 14px;color:#244873}
+.msglinks{margin-top:-8px;gap:15px}
+.dots{animation:pulse .8s infinite alternate;color:#4379de}
+@keyframes pulse{to{opacity:.4}}
+.review{background:white;border:1px solid #d6e4fc;box-shadow:0 4px 10px #3d67b308;border-radius:15px;padding:12px 14px;margin-top:9px}
+.review .primary{font-size:14px;padding:7px 11px;min-height:33px}
+.draftrow{display:flex;align-items:flex-start;gap:7px;margin:7px 0}
+.draftrow input{width:17px;height:17px;accent-color:var(--blue);flex:none;margin-top:7px;cursor:pointer}
+.draftrow textarea{font-size:14px;padding:5px 7px;line-height:1.55;flex:1;border-radius:8px;field-sizing:content}
+.draftrow input:not(:checked)+textarea{opacity:.55}
+.confirmrow{font-size:14px;display:flex;gap:8px;align-items:center;color:#208868}
+@media(max-width:395px){.skillstrip .chip svg{display:none}.tabs{gap:11px}.quick button{font-size:12px}.chip{padding:5px 7px}.hello span{display:none}.breaksmall{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#items .item{margin:0;min-height:41px}
+#items .title{padding:8px 0}
+#items{margin-top:5px;margin-bottom:6px}
+.orig{background:#ecf3ff;border-radius:13px;color:#334e74;font-size:14px;padding:8px 14px 12px}
+.orig .between{margin-bottom:4px}
+#original{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text}
+#original.more{display:block;max-height:none}
+.reviewing .msglinks{margin:8px 0 0;justify-content:center;gap:20px}
+.reviewing .review{margin-top:14px;padding:15px}
+.draftrow{margin:10px 0}
+.draftrow textarea{font-size:14px;line-height:1.55}
+.review .between:last-child{margin-top:14px}
+#hint:not([hidden])+.quick{margin-top:4px;margin-bottom:6px}
+.hasLog .composer textarea{height:30px;line-height:1.6}
+#page.hasLog #writer .composer textarea{height:30px}
+#page.hasLog #writer .composer textarea:focus{height:53px}
+.hasLog .msg{line-height:1.62}
+.hasLog .chatrow{margin:7px 0 11px}
+#page.help .lineitem{min-height:46px}
+#page.help .info{margin:12px 1px;line-height:1.65}
+#page.help .expl{margin:10px 0}
+#page.help .block{margin:10px 0}
+#addressDialog{color:var(--ink);width:min(415px,calc(100% - 28px));max-height:calc(100dvh - 32px);background:linear-gradient(140deg,#fff,#f6f9ff);margin:auto;padding:22px 23px;border:1px solid white;border-radius:23px;box-shadow:0 20px 70px #0924514a}
+#addressDialog::backdrop{background:#122f562e;backdrop-filter:blur(3px)}
+#addressDialog[open]{animation:fade .18s}
+#addressDialog .headname{font-size:18px}
+#addressDialog .addressChoices{display:grid;grid-template-columns:1fr 1fr 1.45fr 1.2fr;gap:5px;margin:16px 0}
+.addressChoices label{position:relative;cursor:pointer}
+.addressChoices input{position:absolute;width:1px;height:1px;opacity:0}
+.addressChoices span{display:block;font-weight:500;font-size:14px;white-space:nowrap;padding:9px 0;border-radius:11px;border:1px solid #dbe4f1;text-align:center;background:white;color:#405777}
+.addressChoices label:hover span{border-color:#90b6fa}
+.addressChoices input:focus-visible+span{outline:2px solid #8ab1fa;outline-offset:2px}
+.addressChoices input:checked+span{background:#e7f0ff;border-color:#72a0ff;color:#215ed6;font-weight:650}
+#addressCustom{font-size:16px}
+#addressExample{display:flex;gap:10px;margin:16px 0 12px;background:#eaf2ff;border-radius:14px;padding:14px;color:var(--blue)}
+#addressExample svg{margin-top:2px}
+#addressSample{margin-top:4px;color:var(--ink);overflow-wrap:anywhere;font-size:16px}
+#page.settings .lineitem{min-height:46px}
+#page.settings [data-a=address] .mini{max-width:52%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--blue)}
+@media(max-width:380px){#addressDialog{padding:16px}.addressChoices span{font-size:13px}}
+
+body{background:#f6f9ff}
+#scene,#office{width:100%;height:100%;margin:0;box-shadow:none;border-radius:0}
+#office{border:1px solid #c6d8ef}
+#bubble{position:fixed;z-index:18;top:55px;left:50%;max-width:92vw;width:max-content;transform:translateX(-50%);padding:10px 16px;border-radius:14px;background:#243a59;color:white;font-size:14px;box-shadow:0 4px 16px #18376429;overflow-wrap:anywhere;cursor:pointer}
+#bubble button{margin-left:10px;color:#abd7ff}
+#bubble:empty{display:none}
+#bar .headname{min-width:0}
+#bar .right{gap:4px}
+#bar .tag,.aiExtras .minor,.settings .mini{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:135px;display:inline-flex;flex-direction:row}
+#pop{max-width:96vw}
+#alert{right:16px;max-width:calc(100vw - 32px);border:1px solid #dbe6f8;max-height:calc(100vh - 100px);overflow:auto}
+#page.model .field{margin:7px 0}
+#page.model .field>span{font-size:13px;margin-bottom:2px}
+#page.model .control{padding:8px 11px}
+#page.model .actions{margin-top:10px}
+#page.model .error{margin:5px 0;overflow-wrap:anywhere}
+#page.model input[type=checkbox]{width:auto;accent-color:var(--blue)}
+#page.model .good{color:#007755}
+#page.model .notice{line-height:1.45;margin:2px 0 8px}
+#page.model .field input{user-select:text}
+#page.model .checkrow{display:flex;align-items:center;gap:6px;cursor:pointer;font-size:14px;white-space:nowrap}
+#page .chatrow .msg{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+#page .chatrow .msg.errorText{color:#993727}
+#page .quick{flex:none}
+#items{min-height:72px}
+#page .aiExtras{flex-wrap:wrap;gap:4px}
+#page .aiExtras>.f{min-width:0;flex-wrap:wrap}
+#page .aiExtras .mode{max-width:175px;overflow:hidden;text-overflow:ellipsis}
+#page .chatrow .author{overflow-wrap:anywhere}
+#page .msglinks{flex-wrap:wrap}
+#page .hello .mini{overflow-wrap:anywhere;white-space:pre-wrap}
+#page .empty{display:flex;align-items:center;justify-content:center;text-align:center}
+#page .empty button{font-weight:500;color:var(--blue)}
+@media(max-height:548px),(max-width:420px){
+ #bar{padding:10px 14px;min-height:50px}
+ #page{padding:0 14px 12px}
+ #page.home{display:block}#items{height:120px}
+ .tabs{gap:9px}.quick button{font-size:12px}.chip{padding:5px 7px}
+}
+</style>
+</head>
+<body>
+<main id="scene">
+  <section id="office" aria-label="旺仔办公浮窗">
+    <header id="bar"></header><div id="page"></div>
+  </section>
+</main>
+<section id="alert" role="alert"></section>
+<div id="pop" hidden></div>
+<div id="bubble" role="status"></div>
+<dialog aria-labelledby="addressTitle" id="addressDialog"></dialog>
+<script>
+'use strict';
+function parseQuick(text, now = Date.now()) {
+  const input = String(text ?? '').trim(), out = { kind: 'task', title: input, due: null }
+  if (!input) return out
+  const number = raw => {
+    if (!raw) return 0
+    const n = raw.replace(/[〇零一二两三四五六七八九]/g, s => '001223456789'['〇零一二两三四五六七八九'.indexOf(s)])
+    if (!n.includes('十')) return Number(n)
+    const [a,b] = n.split('十')
+    return Number(a || 1) * 10 + Number(b || 0)
+  }
+  const trim = s => s.replace(/^[\s，,：:、]+|[\s，,。！!]+$/g,'')
+  let t = input.replace(/^(?:旺仔[，,\s]*)?(?:请[你您]?\s*)?(?:帮我|给我|麻烦你)?\s*/, '')
+  const q = t.replace(/[\s？?。!！]+/g, '')
+  if (/^(?:查看|查询|看看|列出|显示|打开|看一下)?(?:我|我的)?(?:今天|今日|现在)?(?:我|我的|的)?(?:还|都|一共)?(?:有|剩下)?(?:什么|哪些|多少|几个|几项|所有|全部)?(?:个|项|条)?(?:未完成的?|待完成的?|没完成的?)?(?:待办(?:事项)?|任务|事情要做|事要做|事情|工作)(?:清单|列表|还有哪些|有哪些|有几个|有多少|没做|没有完成|没完成|未完成|待完成)?(?:呢|吗)?$/.test(q)) return {...out, kind:'list'}
+  const note = t.match(/^(?:记一下|记下来|记下|记录一下|随手记|随手写|新增笔记|添加笔记|记录|笔记|便签|记事|备忘录)/)
+  if (note) return {...out, kind:'note', title:trim(t.slice(note[0].length))}
+  const ops = [
+    ['extract',/^(?:(?:提取|提炼|整理|拆分|生成)(?:一下|出|为|成)?\s*(?:待办(?:事项)?|行动项|任务(?:清单)?)|转成待办)/],
+    ['polish', /^(?:润色|优化措辞|优化表达|改写)/],
+    ['shorten', /^(?:精简|简化|缩写|压缩|缩短)/],
+    ['translate', /^(?:翻译|英译中|中译英)/],
+    ['summary', /^(?:总结|摘要|概括|归纳|提炼要点|生成摘要)/],
+    ['chat', /^(?:问旺仔|问一下|问问|问答|AI\s*[:：])/i]
+  ]
+  for (const [skill,re] of ops) {
+    const m = t.match(re)
+    if (m) return {...out, kind:'ai', skill, title:trim(t.slice(m[0].length).replace(/^一下/,''))}
+  }
+  const num = '[0-9〇零一二两三四五六七八九十]+'
+  const focus = t.match(new RegExp('^(?:开启|开始|启动|进入|设置)?(?:一个|一轮)?(?:专注(?:模式|计时)?|番茄钟?)\\s*(?:('+num+')\\s*(?:分钟|分|min|小时)?)?[。！!]?$', 'i'))
+  if (focus) {
+    const v = focus[1] ? number(focus[1]) * (t.includes('小时') ? 60 : 1) : 25
+    return {...out, kind:'focus', minutes:v, title:'专注', ...(v > 0 && v <= 180 ? {} : {warning:'请设置 1 至 180 分钟的专注时长'})}
+  }
+  const task = t.match(/^(?:(?:添加|新建|新增|创建)(?:一个|一条|个)?\s*)?(?:待办(?:事项)?|任务|提醒(?=[：: ]))/)
+  if (task) t = trim(t.slice(task[0].length))
+  if (!task && /[?？]$|^(?:为什么|是什么|如何|怎样|怎么|能否|可以帮我|你|你好|请问|帮我写|写一|介绍一下|解释一下|聊聊)|(?:吗|呢)$/.test(t))
+    return {...out,kind:'ai', skill:'chat'}
+  const reminder = /(?:到时)?(?:记得)?提醒(?:我|一下我|一下)?/
+  let due = null, warning = '', title = t
+  const rel = t.match(new RegExp('(?:^|[^0-9.\\s])((?:过|再过)?\\s*(半|'+num+'(?:\\.\\d+)?)\\s*(分钟|分|小时|秒钟?|天|个小时)(?:以|之)?后)'))
+  const clock = t.match(new RegExp('(?:^|[^0-9.\\s])((今天|今日|明天|明早|明晚|后天|今晚|今早)?\\s*(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|早|晚)?\\s*('+num+')\\s*(?:[:：]([0-9]{2})(?![0-9:：])|[点时](?![击位赞评数])(?:钟)?(半|一刻|三刻|'+num+'分?)?))'))
+  const ambiguous = /下周|周[一二三四五六日天]|星期|每[天周月]|下个月|[0-9一二三四五六七八九十]+月|明后天|\d{4}-\d\d?-\d\d?/.test(t)
+  if ((rel || clock || reminder.test(t)) && ambiguous) {
+    warning='请确认具体的提醒日期和时间'
+  } else if (rel) {
+    const delay = rel[2] === '半' ? .5 : number(rel[2])
+    const scale = rel[3].startsWith('秒') ? 1000 : rel[3] === '天' ? 86400000 : rel[3].includes('小时') ? 3600000 : 60000
+    if (delay > 0 && delay * scale <= 366 * 86400000) {
+      due = +now + Math.round(delay * scale)
+      title = t.replace(rel[1], '')
+    } else warning='请确认提醒间隔'
+  } else if (clock) {
+    const [,span, day='', part='', hs, ms, zh=''] = clock
+    let h = number(hs)
+    const min = ms ? +ms : zh==='半' ? 30 : zh==='一刻' ? 15 : zh==='三刻' ? 45 : number(zh.replace(/分$/, ''))
+    if (/下午|晚上|傍晚|晚间|晚/.test(day + part) && h < 12 || part === '中午' && h < 6) h += 12
+    if (h===12 && part==='凌晨') h=0
+    if (h>=0 && h<24 && min>=0 && min<60) {
+      const date = new Date(+now)
+      date.setDate(date.getDate() + (day==='后天' ? 2 : day.startsWith('明') ? 1 : 0))
+      date.setHours(h,min,0,0)
+      if (+date <= +now) {
+        if (day) warning='这个时间已过，请重新选择'
+        else {date.setDate(date.getDate()+1); warning='今天的时间已过，已顺延到明天，请确认'}
+      }
+      if (+date > +now) {
+        due=+date
+        title=t.replace(span,'')
+        if (/^\s*(之?前|以前)/.test(title)) {
+          title=title.replace(/^\s*(之?前|以前)\s*/,'')
+          warning='已按截止时间设置提醒，可提前调整'
+        }
+      }
+    } else warning='请检查小时和分钟'
+  } else if (reminder.test(t) || /^(?:明天|明早|明晚|后天|今晚|明日)/.test(t)) warning='请补充提醒时间'
+  title = trim(title.replace(reminder,' ').replace(/\s{2,}/g,' ')).replace(/^在(?=[，,\s])[,，\s]+/,'')
+  if (!title && due) title = '时间到了'
+  return {...out, title, due, ...(warning ? {warning} : {})}
+}
+const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s))
+const esc=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))
+const paths={
+ pin:'M9 3h6v3l2 6 2 1v2H5v-2l2-1 2-6zM12 15v6',settings:'M9 4l.7-2h4.6l.7 2 2.3 1.4 2.2-.3 2.2 3.8-1.6 1.8v2.6l1.6 1.8-2.2 3.8-2.2-.3L15 20l-.7 2H9.7L9 20l-2.3-1.4-2.2.3-2.2-3.8 1.6-1.8v-2.6L2.3 9l2.2-3.8 2.2.3zM15.5 12a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0',
+ minus:'M5 12h14',close:'M6 6l12 12M18 6 6 18',add:'M12 5v14M5 12h14',up:'M12 20V4m-7 7 7-7 7 7',down:'M6 9l6 6 6-6',go:'M9 6l6 6-6 6',back:'M20 12H4m7-7-7 7 7 7',check:'M5 12l4.3 4.3L19 6.6',
+ spark:'M10 3q.8 8.3 8 9-7.1 1-8 9-1.2-8-8-9 7.2-1 8-9ZM19 2v6m-3-3h6m-2 11v4m-2-2h4',
+ bulb:'M9 18h6m-5 3h4M9 15c0-2.1-3.5-3.2-3.5-7a6.5 6.5 0 0 1 13 0c0 3.8-3.5 4.9-3.5 7z',
+ bell:'M5.5 10a6.5 6.5 0 1 1 13 0q0 4 2.5 7H3q2.5-3 2.5-7ZM10 20q2 2.5 4 0M12 3V1.8',clock:'M22 12a10 10 0 1 0-20 0 10 10 0 1 0 20 0M12 6v6l4 2',
+ note:'M4 5q0-2 2-2h12q2 0 2 2v10l-6 6H6q-2 0-2-2zM14 21v-6h6M8 8h8M8 12h4',
+ write:'M4 16 16.5 3.5a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4M14 21h7',
+ short:'M5 7h14M5 12h10M5 17h7M16 16l4-4m-4 4 4 4',
+ lang:'M2 6h12M8 3v3M12 6q-1 8-9 12M5 10q2 4 6 6m1 5 5-13 5 13M14 17h6',
+ sum:'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h5',
+ list:'m2 7 2 2 3-4m-5 11 2 2 3-4m3-7h11m-11 9h11',
+ chat:'M21 12a9 9 0 0 1-9 9q-2 0-4-1l-5 1 1-5a9 9 0 1 1 17-4zM8 11h.2m3.6 0h.2m3.7 0h.2',
+ moon:'M21 14a9 9 0 1 1-11-11Q7 16 21 14zM17 3v5m-2.5-2.5h5',
+ sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+ help:'M22 12a10 10 0 1 0-20 0 10 10 0 0 0 20 0M9 9a3 3 0 1 1 5 2c-1 1-2 1-2 3m0 3v.15',
+ mouse:'M5 9a7 7 0 0 1 14 0v6a7 7 0 0 1-14 0zM12 6v4',copy:'M8 8h13v13H8zM4 16H3V3h12v1',
+ play:'M7 4v16l13-8z',pause:'M9 5v14M15 5v14',trash:'M4 6h16M6 6l1 15h10l1-15M10 10v7m4-7v7M9 6V3h6v3',reset:'M4 10a8 8 0 1 1 1 7M3 4v6h6',drop:'M12 2C10 6 5 10 5 15a7 7 0 0 0 14 0c0-5-5-9-7-13ZM9 15q.1 2 2 3',walk:'M14 4a1.6 1.6 0 1 1 3.2 0 1.6 1.6 0 1 1-3.2 0M5 13l2-5 6-1-2 7 4 3 1 5M11 14l-3 6-4 1M13 7l3 5 4 1',db:'M3 6c0-5 18-5 18 0S3 11 3 6zm0 0v12c0 5 18 5 18 0V6M3 12c0 5 18 5 18 0',lock:'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',
+ more:'M4 12h.5m7.2 0h.6m7.2 0h.5',book:'M3 5q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zM12 6v15',stop:'M6 6h12v12H6z'
+}
+const ic=(n,s=17,w=1.8)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[n]||''}"/></svg>`
+const btn=(a,label,c='',more='')=>`<button type="button" data-a="${esc(a)}" class="${c}" ${more}>${label}</button>`
+const icon=(a,n,l,active=false)=>btn(a,ic(n,18),'icon'+(active?' active':''),`aria-label="${l}" title="${l}"`)
+const logo=`<svg width="26" height="26" viewBox="0 0 32 32"><defs><linearGradient id="logogr" x2=".8" y2="1"><stop stop-color="#72c1ff"/><stop offset="1" stop-color="#2363f4"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="9" fill="url(#logogr)"/><path d="M18.7 5.8 7.1 17.4q-.8 1.1.7 1.1h6.3l-1.7 7.1q-.2 1.4 1 .3L25 13.8q.8-1.2-.6-1.2h-6.3l1.6-6.4q.3-1.7-1-.4" fill="white"/></svg>`
+const qactions=[
+ ['note','随手记','#fff3d6','#ffdb61','#f3a11c','<g transform="rotate(-7 18 18)"><rect x="6" y="5" width="24" height="27" rx="5"/><path fill="#fff8d6" d="M6 10q0-5 5-5h14q5 0 5 5v2H6z"/><path stroke="#fff" stroke-width="2.2" stroke-linecap="round" d="M11 18h14m-14 5h8"/><path d="M12 3v4m6-4v4m6-4v4" stroke="#d78a16" stroke-width="2.3" stroke-linecap="round"/></g>'],
+ ['remind','定时提醒','#ffebeb','#ffaaa0','#f0554e','<g transform="rotate(11 18 18)"><circle cx="18" cy="28" r="4" fill="#e76033"/><path d="M15 6q3-7 6 0 8 3 8 13l3 5q2 4-2 4H6q-4 0-2-4l3-5q0-10 8-13"/><path d="M11 17q0-5 4-7" stroke="#ffe6d4" stroke-width="2.5" stroke-linecap="round" fill="none"/></g>'],
+ ['focus','专注时钟','#e0f6ee','#5ddcb3','#11ad87','<rect x="13" y="2" width="10" height="4" rx="2"/><path d="M26 10l4-4M18 4v4" stroke="#1dbe90" stroke-width="3"/><circle cx="18" cy="20" r="14"/><circle cx="18" cy="20" r="10.5" fill="white"/><path d="M18 13v7l5 2" fill="none" stroke-linecap="round" stroke="#11b58e" stroke-width="2.8"/>'],
+ ['health','喝水休息','#dff3ff','#76d8ff','#3195f6','<path d="M18 2Q6 16 6 22a12 12 0 0 0 24 0Q30 16 18 2"/><path d="M11 22q0 5 5 6" stroke="white" stroke-width="2.6" stroke-linecap="round" fill="none"/><circle fill="#effbff" cx="23" cy="16" r="2"/>'],
+ ['ai','AI 助手','#eeeaff','#a18aff','#694eee','<path d="M17 4C24 4 31 9 31 17S26 30 18 30l-9 3 1-5Q3 25 3 17 3 4 17 4"/><path fill="#fff" d="M16 9Q17 16 24 17 17 18 16 25 15 18 8 17 15 16 16 9"/><path fill="#bb87ff" stroke="#f4efff" stroke-width="1.2" d="M28 0Q29 7 35 8 29 9 28 15 27 9 21 8 27 7 28 0"/>']
+]
+function quickIcons(){return qactions.map(([id,l,b,c,d,path])=>btn(id,`<span class="tile" style="background:${b}"><svg width="32" height="32" viewBox="0 0 36 36" fill="url(#gr${id})"><defs><linearGradient id="gr${id}" x2=".24" y2="1"><stop stop-color="${c}"/><stop offset="1" stop-color="${d}"/></linearGradient></defs>${path}</svg></span>${l}`)).join('')}
+const key='wangzai.office.v1',now=()=>Date.now(),pad=n=>String(n).padStart(2,'0'),uid=()=>Math.random().toString(36).slice(2,11)
+const hm=x=>{let d=new Date(x);return pad(d.getHours())+':'+pad(d.getMinutes())}
+function datepart(x){let d=new Date(x);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+function readable(x){
+ let d=new Date(x),day=datepart(x)===datepart(now())?'今天':datepart(x)===datepart(now()+86400000)?'明天':(d.getMonth()+1)+'月'+d.getDate()+'日'
+ return day+' '+hm(d)
+}
+const plus=m=>Math.floor((now()+m*60000)/60000)*60000
+function initial(){
+
+ return {notes:[],tasks:[],health:{water:0,move:0},focus:null,minutes:25,custom:[],
+         address:{mode:'none',custom:''},pendingAlerts:[],snoozes:[]}
+}
+const bridge=window.chrome.webview
+const post=(type,args={})=>bridge.postMessage({type,...args})
+let D=initial(),persistent=true,model={name:'未配置',base:'',model:'',hasKey:false,stream:true}
+try{
+ const saved=JSON.parse(localStorage.getItem(key))
+ if(saved&&Array.isArray(saved.notes)&&Array.isArray(saved.tasks))D={...D,...saved}
+}catch{persistent=false}
+function save(){
+ try{localStorage.setItem(key,JSON.stringify(D));persistent=true}
+ catch{persistent=false;setTimeout(()=>notify('无法保存到本机，请先备份本次修改。','look'),100)}
+}
+const OFFICE_EXAMPLE='本周完成了界面联调，修复了 3 个问题。还剩 2 项待复核，计划周五前给出结论。'
+const taskEx='周三前整理评审意见，周四和项目组核对数据，周五发出周报。'
+let page='home',tab='today',stack=[],pinned=false,mode='auto',draft='',viewdata={},open=true
+const pageEl=$('#page'),bar=$('#bar'),pop=$('#pop'),bubble=$('#bubble')
+const builtin=[['polish','润色','write'],['shorten','精简','short'],['translate','翻译','lang'],['summary','摘要','sum'],['extract','提待办','list']]
+const skills=()=>D.custom.map(x=>[x.id,x.name,'spark']).concat(builtin)
+const tnames={home:'快捷办公',ai:'旺仔 AI',task:'添加待办',note:'随手记',focus:'专注时钟',health:'喝水与休息',settings:'设置',help:'交互指南',library:'快捷技能',skill:'新建技能',model:'模型配置'}
+const modes={auto:['spark','智能识别'],task:['list','待办'],note:['note','随手记'],remind:['bell','定时提醒'],ai:['chat','问旺仔']}
+
+let warned=false,busy='',talk=0,alert=D.pendingAlerts[0]||null
+let focusRunning=false,lastClock=''
+const WZ={
+ do(pose){post('motion',{code:{wave:1,drink:2,yay:3,look:4}[pose]||5})},
+ think(working){post('motion',{code:working?4:focusRunning?6:5})},
+ focus(active){if(!!active!==focusRunning){focusRunning=!!active;if(!busy)this.think(false)}}
+}
+const today=()=>D.tasks.filter(t=>!t.due||datepart(t.due)<=datepart(now()))
+function say(s,a='',label='',pose='',duration=4400){
+ clearTimeout(talk)
+ bubble.innerHTML=s+(label?btn(a,label+ic('go',14,2.3)):''),bubble.classList.remove('enter');void bubble.offsetWidth;bubble.classList.add('enter')
+ if(pose)WZ.do(pose,pose==='drink'?3000:1700)
+
+ talk=setTimeout(rest,duration||3600)
+}
+function rest(){clearTimeout(talk);bubble.replaceChildren()}
+bubble.onclick=rest
+function notify(msg,pose='yay'){say(esc(msg),'','',pose,3000)}
+function titlebar(){
+ const ttl=viewdata.heading||tnames[page]
+ bar.innerHTML=`<div class="headname">${page==='home'?logo:icon('back','back','返回')}${esc(ttl)}${page==='ai'?btn('model',model.model?'模型设置':'配置模型','tag'):''}</div><div class="right">${page==='home'?icon('pin','pin',pinned?'取消固定':'固定浮窗',pinned):''}${page!=='settings'?icon('settings','settings','设置'):''}${icon('hide','minus','收起浮窗')}</div>`
+}
+function render(){
+ titlebar();pageEl.className=page+' enter';pageEl.scrollTop=0
+ pageEl.innerHTML=({home,task:editor,note:editor,ai:aiView,focus:focusView,health,library,skill:skillForm,model:modelForm,help,settings})[page]()
+ if(page==='home'){drawList();quickHint();$('.skillstrip .chips').addEventListener('wheel',e=>{if(e.currentTarget.scrollWidth>e.currentTarget.clientWidth){e.currentTarget.scrollLeft+=e.deltaY;e.preventDefault()}},{passive:false})}
+ if(page==='focus')paintTimer()
+ if(page==='ai')aiRender()
+ rest()
+}
+function go(target,data={},back=false){
+ if(!back&&page!==target&&target!=='home')stack.push([page,viewdata])
+ if(target==='home')stack=[]
+ pop.hidden=true;page=target;viewdata=data;setOpen(true);render()
+}
+function back(){
+ if(!pop.hidden){pop.hidden=true;return}
+ if(!open)return
+ if(page==='home'){setOpen(false);return}
+ let [v,data]=stack.pop()||['home',{}];go(v,data,true)
+}
+function setOpen(v){
+
+ open=v
+ if(!open){document.activeElement?.blur();pop.hidden=true;rest();post('hide')}
+}
+function home(){
+ return `<div class="composer"><textarea id="quick" rows="2" aria-label="快捷输入" placeholder="记个待办、设个提醒，或问问旺仔…" maxlength="5000">${esc(draft)}</textarea><div class="between"><div class="f">${btn('mode',ic(modes[mode][0],15)+modes[mode][1]+ic('down',13),'mode','id="mode"')}${btn('examples',ic('bulb',15)+'试试示例','minor')}</div>${btn('quick',ic('up',20,2.3),'send','aria-label="提交" title="Enter 发送 · Shift+Enter 换行"')}</div></div><div id="hint" hidden></div>
+ <div class="quick">${quickIcons()}</div>
+ <div class="between listhead"><div class="tabs">${btn('today','今日待办 <span class="count"></span>',tab==='today'?'selected':'')}${btn('all','全部待办',tab==='all'?'selected':'')}${btn('notes','笔记',tab==='notes'?'selected':'')}</div>${icon('new','add',tab==='notes'?'新增笔记':'添加待办')}</div>
+ <div id="items"></div>
+ <div class="skillstrip"><div class="between"><div class="label f">${ic('spark',18,2)}AI 快捷技能</div>${btn('library','管理'+ic('go',14),'minor')}</div><div class="chips">${skills().map(([k,l,i])=>btn('use:'+k,ic(i,15)+esc(l),'chip')).join('')}</div></div>`
+}
+function drawList(){
+ if(page!=='home')return
+ let notes=tab==='notes'
+ let arr=notes?D.notes:[...(tab==='today'?today():D.tasks)].sort((a,b)=>Number(!!a.done)-Number(!!b.done)||(a.due||Infinity)-(b.due||Infinity))
+ $('.count').textContent=today().filter(t=>!t.done).length
+ $('#items').innerHTML=arr.map(t=>{
+ let when=notes?readable(t.time):!t.done&&t.due?readable(t.due):''
+ let whenClass=notes?'':t.due<now()?'past':t.due-now()<3600000?'soon':''
+ return `<div class="item ${t.done?'done':''}">${notes?ic('note',17):btn('check:'+t.id,t.done?ic('check',14,2.8):'','check'+(t.done?' yes':''),`aria-label="${t.done?'撤销完成':'完成'} ${esc(t.title)}"`)}${btn('edit:'+t.id,'<span>'+esc(t.title)+'</span>','title',`title="编辑 · ${esc(t.title)}"`)}${when?btn('edit:'+t.id,(notes?'':ic('bell',14))+esc(when.replace(/^今天 /,'')),'when '+whenClass):''}</div>`
+ }).join('')||`<div class="empty">${notes?'把随手想到的事记在这里吧。':esc(greeting('今天想先做点什么？'))}</div>`
+}
+function parse(){
+ let v=draft.trim(),z=parseQuick(v)
+ if(mode==='note')return {kind:'note',title:v}
+ if(mode==='ai')return {kind:'ai',skill:'chat',title:v}
+ if(mode==='task')return {kind:'task',title:v}
+ if(mode==='remind')return {...(z.kind==='task'?z:{title:v}),kind:'task',alarm:true}
+ return z
+}
+function quickHint(){
+ const e=$('#hint'),v=parse()
+ e.hidden=!draft.trim();e.textContent=(v.kind==='task'?(v.due?'提醒 · '+readable(v.due):v.warning||v.alarm?'提醒 · 选择时间':'添加待办'):v.kind==='note'?'保存笔记':v.kind==='focus'?'专注 '+v.minutes+' 分钟':v.kind==='list'?'查看今日待办':'旺仔 AI · '+(skills().find(x=>x[0]===v.skill)?.[1]||'对话'))+'    ↵'
+}
+function quickSubmit(){
+ if(!draft.trim()){showExamples($('.composer .minor'));return}
+ let z=parse()
+ if(z.kind==='ai'){if(busy){say('我还在处理上一条。','returnAI','查看进度');return}launchAI(z.skill||'chat',z.title,mode==='ai');draft='';return}
+ if(z.kind==='focus'){if(z.warning)return notify(z.warning,'look');if(!D.focus)D.minutes=z.minutes;draft='';go('focus');return}
+ if(z.kind==='list'){draft='';tab='today';go('home');return}
+ if(z.kind==='note')go('note',{...z,quick:true})
+ else go('task',{...z,quick:true,alarm:!!(z.due||z.warning||z.alarm),heading:z.due||z.warning||z.alarm?'确认提醒':'添加待办'})
+}
+function menu(anchor,items,text=''){
+ pop.innerHTML=(text?'<div class="hint mini">'+text+'</div>':'')+items.map(([a,l,i])=>btn(a,(i?ic(i):'')+esc(l))).join('')
+ pop.hidden=false
+ let b=anchor.getBoundingClientRect?.()||anchor
+ pop.style.left=Math.max(6,Math.min(innerWidth-pop.offsetWidth-7,b.left))+'px'
+ pop.style.top=Math.max(6,b.bottom+pop.offsetHeight+9>innerHeight?b.top-pop.offsetHeight-6:b.bottom+5)+'px'
+}
+function showExamples(el){
+ menu(el,[['ex:0','20 分钟后提醒我参加评审','bell'],['ex:1','记一下明天的讨论要点','note'],['ex:2','专注 25 分钟','clock'],['ex:3','帮我提取评审待办','list'],['ex:4','帮我润色项目汇报','write'],['ex:5','今天还有哪些待办？','chat']],'选一句放入输入框')
+}
+
+
+const dt=x=>x?datepart(x)+'T'+hm(x)+(x-now()<60000?':'+pad(new Date(x).getSeconds()):''):''
+const field=(label,content)=>`<label class="field"><span>${label}</span>${content}</label>`
+const boxInput=(id,v='',ph='',a='')=>`<input class="control" id="${id}" placeholder="${ph}" value="${esc(v)}" ${a}>`
+const boxText=(id,v,ph,rows=4)=>`<textarea class="control" id="${id}" rows="${rows}" maxlength="10000" placeholder="${ph}">${esc(v)}</textarea>`
+const buttons=(act,name,cancel='返回')=>`<div class="actions">${btn('back',cancel,'secondary')}${btn(act,name,'primary')}</div>`
+const explain=t=>`<div class="expl">${t}</div>`
+function editor(){
+ let v=viewdata,n=page==='note',d=v.due||null
+ return field(n?'笔记内容':'事项',boxText('editTitle',v.title,n?'记录一个想法…':'想让旺仔记住什么？',n?8:3))+
+ (n?'':`<div class="between subhead"><span class="f">${ic('bell')}提醒我</span>${btn('alarm','','switch','id="alarm" role="switch" aria-label="设置提醒" aria-checked="'+!!(v.alarm||d)+'"')}</div><div id="alarmOptions" ${!d&&!v.alarm?'hidden':''}>
+ ${boxInput('editDue',dt(d),'','type="datetime-local" step="1" aria-label="提醒时间"')}
+ <div class="chips">${[10,20,30,60].map(m=>btn('after:'+m,m===60?'1 小时后':m+' 分钟后','chip')).join('')}</div>${v.warning?explain(esc(v.warning)):''}
+ <p class="mini">旺仔运行时，收起浮窗也能收到提醒。</p></div>`)+`<div class="error" role="alert"></div>${buttons('saveItem',v.id?'保存修改':n?'保存笔记':v.alarm?'确认提醒':'加入待办','取消')}<div class="between tail">${v.id?btn('delItem',ic('trash')+'删除','minor danger'):''}${n?btn('fromNote',ic('spark')+'提取待办','link'):btn('testItem',ic('play',14)+'预览提醒','minor')}</div>`
+}
+function error(text,el){if($('.error'))$('.error').textContent=text;else notify(text,'look');if(el)$(el)?.focus()}
+function saveItem(){
+ let title=$('#editTitle').value.trim(),n=page==='note',alarm=$('#alarm')?.getAttribute('aria-checked')==='true',v=viewdata
+ if(!title)return error('先写一点内容吧。','#editTitle')
+ let due=alarm?+new Date($('#editDue').value):null
+ if(alarm&&(!due||due<=now()))return error('请设置一个将来的提醒时间。','#editDue')
+ let t={...v,id:v.id||uid(),title,due,time:now()}
+ delete t.quick;delete t.alarm;delete t.warning;delete t.heading
+ if(due)t.done=false
+ let items=n?D.notes:D.tasks
+ if(v.id){forgetReminder(v.id);Object.assign(items.find(a=>a.id===v.id),t)}
+ else items.unshift(t)
+ if(v.quick){draft='';mode='auto'}
+ save();tab=n?'notes':due&&datepart(due)>datepart(now())?'all':'today'
+ go('home');notify(due?'记住啦，'+readable(due)+' 提醒你。':n?'笔记收好啦！':'已更新待办。')
+}
+function focusView(){
+ let f=D.focus
+ return `<div class="middle"><div class="ring" id="ring"><div><small>${f?(f.paused?'已暂停':'正在专注'):'专注时长'}</small><b id="countdown"></b></div></div>
+ ${!f?`<div class="chips center">${[15,25,45,60].map(n=>btn('minutes:'+n,n+' 分钟','chip '+(n===D.minutes?'sel':''))).join('')}</div>
+ <div class="f center mtop">自定义 ${boxInput('minutes',D.minutes,'','type="number" min="1" max="180" aria-label="自定义分钟数"')} 分钟</div>`:explain('收起面板后，旺仔会在桌边显示剩余时间。')}
+ <div class="error"></div><div class="actions">${f?btn('stopFocus','结束专注','secondary')+btn('pauseFocus',ic(f.paused?'play':'pause')+(f.paused?'继续':'暂停'),'primary'):btn('startFocus',ic('play')+'开始专注','primary')}</div>
+ ${!f?btn('demoFocus','用 10 秒体验一次专注','minor tail'):btn('hide','收起浮窗','minor tail')}</div>`
+}
+function startFocus(seconds){
+ if(!Number.isInteger(seconds)||seconds<1||seconds>10800)return error('请设置 1 到 180 分钟的整数时长。')
+ if(seconds>=60)D.minutes=seconds/60
+ D.focus={end:now()+seconds*1000,total:seconds*1000}
+ save();render();paintTimer();say('专注开始，我陪你。','hide','收起面板','look')
+}
+function paintTimer(){
+ let f=D.focus,left=f?Math.max(0,f.paused?f.left:f.end-now()):D.minutes*60000
+ let sec=Math.ceil(left/1000),s=pad(Math.floor(sec/60))+':'+pad(sec%60)
+ WZ.focus(f&&!f.paused)
+ if($('#countdown')){$('#countdown').textContent=s;$('#ring').style.setProperty('--amount',(f?left/f.total:1)*360+'deg')}
+
+ const value=f?s:''
+ if(value!==lastClock||f&&f.paused!==paintTimer.paused){
+   lastClock=value;paintTimer.paused=f?.paused
+   post('focus',{text:value,paused:!!f?.paused})
+ }
+}
+function health(){
+ return `<div class="mini">选择提醒间隔，旺仔会在到点时轻轻提醒你。</div>`+
+ [['water','drop','喝水提醒','陪你喝一口水'],['move','walk','久坐提醒','起来伸个懒腰']].map(([k,i,l,m])=>{
+ let v=D.health[k]
+ return `<div class="block"><div class="between"><div class="label">${ic(i,20)} ${l}</div>${btn('healthDemo:'+k,ic('play',14)+'体验一次','link')}</div>
+ <div class="chips">${[0,30,45,60,90].map(j=>btn('interval:'+k+'-'+j,j?j+' 分钟':'关闭','chip '+(j===v?'sel':''))).join('')}</div>
+ <div class="mini tail">${v?'下次提醒 · '+readable(D.health[k+'Time']):m}</div></div>`
+ }).join('')+explain('间隔设置自动保存在本机。收起浮窗后仍会提醒。退出旺仔后停止计时通知。')+btn('home','完成','primary wide')
+}
+
+function queueAlert(a){
+ if(!a.demo&&a.k!=='task'&&D.pendingAlerts.some(item=>item.k===a.k&&!item.demo)){save();return}
+ a.id||=uid()
+ D.pendingAlerts.push(a);save()
+ if(!alert){alert=a;showAlert()}
+}
+function showAlert(){
+ let a=alert;if(!a)return
+ let demo=a.demo?' · 预览':'',b=$('#alert')
+ b.innerHTML=`<div class="f"><div class="medal">${ic(a.k==='water'?'drop':a.k==='move'?'walk':a.k==='focus'?'clock':'bell',22)}</div><div><div class="mini">${esc(greeting("时间到啦！"))} · ${hm(now())}${demo}</div><strong>${esc(a.title.slice(0,100))}</strong></div></div><div class="actions">${btn('snooze','10 分钟后','secondary')}${btn('finish',a.k==='task'&&!a.demo?'完成':'知道啦','primary')}</div>`
+ b.classList.add('shown')
+
+ WZ.do(a.k==='water'?'drink':'wave')
+ post('notify',{id:a.id,title:greeting('时间到啦！'),text:a.title.slice(0,100)})
+}
+function forgetReminder(id){
+ if(!id)return
+ const active=alert?.id===id
+ D.pendingAlerts=D.pendingAlerts.filter(a=>a.id!==id)
+ D.snoozes=D.snoozes.filter(a=>a.id!==id)
+ if(active){
+  post('notify.clear');$('#alert').classList.remove('shown')
+  alert=D.pendingAlerts[0]||null
+  if(alert)showAlert()
+ }
+}
+function closeAlert(snooze){
+ let a=alert;if(!a)return
+ let t=D.tasks.find(t=>t.id===a.id)
+ if(a.demo&&snooze){D.snoozes??=[];D.snoozes.push({...a,due:now()+600000})}
+ else if(t){if(snooze)t.due=now()+600000;else t.done=true}
+ else if(snooze){D.snoozes??=[];D.snoozes.push({...a,due:now()+600000})}
+
+ $('#alert').classList.remove('shown')
+ post('notify.clear');D.pendingAlerts.shift();alert=D.pendingAlerts[0]||null
+ save();drawList();notify(snooze?'好，10 分钟后再叫你。':'好哒！')
+ if(alert)showAlert()
+}
+let lastMinute=''
+function tick(){
+ let t=now(),d=new Date(t)
+ if(lastMinute!==hm(d)){
+
+ lastMinute=hm(d)
+ if(page==='home')drawList()
+ }
+ if(D.focus&&!D.focus.paused&&D.focus.end<=t){
+ D.focus=null;if(page==='focus')render()
+ queueAlert({k:'focus',title:'专注完成，休息一下吧！'})
+ }
+ paintTimer()
+ for(let a of D.tasks)if(!a.done&&a.due&&a.due<=t){
+ a.due=null;drawList();queueAlert({k:'task',title:a.title,id:a.id})
+ }
+ for(let k of ['water','move'])if(D.health[k]&&D.health[k+'Time']<=t){
+ D.health[k+'Time']=t+D.health[k]*60000;save()
+ queueAlert({k,title:k==='water'?'喝口水，给自己充充电。':'起身走走，放松一下肩颈。'})
+ if(page==='health')render()
+ }
+
+ const due=D.snoozes.filter(a=>a.due<=t)
+ if(due.length){D.snoozes=D.snoozes.filter(a=>a.due>t);due.forEach(queueAlert);save()}
+}
+
+let ai={skill:'chat',input:'',log:[],choices:null}
+const activeSkill=()=>skills().find(x=>x[0]===ai.skill)
+const aiActions=()=>[['chat','对话','chat'],...skills()]
+function launchAI(k='chat',text='',run=false){
+ if(busy&&(ai.skill!==k||text))return say('还有一条回复没写完。','returnAI','查看进度','look')
+ if(ai.skill!==k||text)ai={skill:k,input:text,log:[],choices:null}
+ go('ai');if(run&&ai.input)sendAI()
+}
+function aiView(){
+ let action=activeSkill()?.[1]||'问旺仔'
+ return `<div class="between aiExtras"><div class="f">${btn('choose',ic(activeSkill()?.[2]||'chat',16)+esc(action)+ic('down',15),'mode')}${btn('model',esc(model.name)+ic('down',14),'minor')}</div>${btn('newChat',ic('add',16)+'新对话','minor')}</div>
+ <div id="chatlog"></div><div id="writer"><div class="between tools">${btn('sampleAI',ic('bulb',16)+'填入示例','minor')}${btn('library',ic('spark',15)+'快捷技能','minor')}</div>
+ <div class="composer"><textarea rows="2" id="prompt" aria-label="AI 输入" placeholder="${ai.skill==='chat'?'问问旺仔，或输入一句指令…':'粘贴要处理的文字…'}" maxlength="10000">${esc(ai.input)}</textarea><div class="between"><span class="mini f">${ic('lock',13)}对话发往所选模型</span><div id="sendBox"></div></div></div></div>`
+}
+function aiRender(){
+ if(page!=='ai')return
+ let log=$('#chatlog'),tail=ai.log.at(-1)
+ pageEl.classList.toggle('hasLog',!!ai.log.length);let lab=activeSkill()?.[1],review=ai.choices&&!ai.choices.confirmed&&!busy
+ $('#writer').hidden=!!review
+ log.classList.toggle('reviewing',!!review)
+ if(review){
+ const src=ai.choices.src||ai.log.at(-2)?.text||''
+ log.innerHTML='<div class="orig"><div class="between"><b>原文</b>'+btn('expand', '展开'+ic('down',13),'minor')+'</div><div id="original">'+esc(src)+'</div></div>'+
+  choiceMarkup()+'<div class="f wrap msglinks tail">'+btn('copy',ic('copy',14)+'复制清单','minor')+btn('toNote',ic('note',14)+'存为笔记','minor')+btn('retry',ic('reset',14)+'重新提取','minor')+'</div>'
+ log.scrollTop=0
+ return
+ }
+ if(!ai.log.length){
+ let sub=ai.skill==='chat'?'从今天的安排开始，或者交给我一段文字。':ai.skill==='extract'?'粘贴会议纪要或评审意见，确认后再加入待办。':D.custom.find(x=>x.id===ai.skill)?.prompt||'输入一段文字，或试用下面的项目汇报。'
+ log.innerHTML=`<div class="hello"><span>${ic('spark',32,1.7)}</span><h2>${lab?esc(lab):esc(greeting('有什么我能帮忙的？'))}</h2><div class="mini">${esc(sub)}</div></div>`+
+ (ai.skill==='chat'?`<div class="prompts">${[['asktoday','今天还有哪些待办？','list'],['tryextract','把评审意见整理成待办','spark'],['tryreport','润色一段工作汇报','write']].map(([a,l,i])=>btn(a,ic(i,16)+l+ic('go',15),'suggest')).join('')}</div>`:btn('runSample',ic('play',15)+'用示例体验'+esc(lab),'primary wide'))
+ }else{
+ log.innerHTML=ai.log.map((m,i)=>`<div class="chatrow ${m.me?'me':'wang'}">${m.me?'':'<div class="author">'+ic('spark',14)+'旺仔 · '+(m.stopped?'已停止':m.error?'请求失败':esc(m.source))+'</div>'}<div class="msg">${esc(m.text)||'<span class="dots">正在整理…</span>'}</div></div>`).join('')+
+ (!busy&&tail&&!tail.me?`<div class="f wrap msglinks">${btn('copy',ic('copy',15)+'复制','minor')}${btn('toNote',ic('note',15)+'存笔记','minor')}${btn('retry',ic('reset',15)+'重试','minor')}${tail.error?btn('model','模型配置','link'):ai.choices||tail.stopped?'':btn('makeList',ic('list',15)+'提取待办','minor')}</div>`:'')
+ if(ai.choices?.confirmed&&!busy)log.innerHTML+=choiceMarkup()
+ log.scrollTop=log.scrollHeight
+ }
+ $('#sendBox').innerHTML=busy?btn('halt',ic('stop',19,2.6),'send stop','aria-label="停止生成" title="停止生成"'):btn('sendAI',ic('up',20,2.3),'send','aria-label="发送消息" title="发送消息"')
+ $('#prompt').disabled=!!busy
+}
+function choiceMarkup(){
+ let a=ai.choices
+ if(a.confirmed)return `<div class="confirmrow">${ic('check',17)}已加入 ${a.confirmed} 条待办 ${btn('goall','去查看'+ic('go',13),'link')}</div>`
+ return `<div class="review"><div class="between"><b>待办草稿</b><span class="mini">可逐条修改</span></div>
+ ${a.rows.map(({checked,title},i)=>`<div class="draftrow"><input aria-label="选择第 ${i+1} 项" type="checkbox" data-idx="${i}" ${checked?'checked':''}><textarea aria-label="待办草稿 ${i+1}" data-idx="${i}" rows="${title.length>21?2:1}">${esc(title)}</textarea></div>`).join('')}
+ <div class="between">${btn('dismissDraft','放弃草稿','minor')}${btn('confirmList','加入待办（'+a.rows.filter(x=>x.checked).length+'）','primary','id="confirmList"')}</div></div>`
+}
+
+const instructions={
+ chat:'你是旺仔，一位简洁、友好的办公助手。使用用户的语言回答。不要声称你已执行任何本地操作。',
+ polish:'润色下文，使表达准确、自然，保留事实、数字、单位、状态和原有语气。只返回修改后的正文。',
+ shorten:'精简下文，保留核心结论、条件和数字，去掉重复措辞。只返回精简后的正文。',
+ translate:'按用户指定的语言翻译。未指定时中文译成英文，其他语言译成简体中文。保留排版和专有名词，只输出译文。',
+ summary:'提炼下文中的结论、依据和未决项。使用简洁的中文分点表述，不增加原文没有的信息。',
+ extract:'仅提取材料中明确要做的事，保留已有的负责人和期限，没有则不推断。每项为一条可直接保存的中文待办。只输出 JSON 字符串数组，不要输出解释或代码围栏。没有待办时返回 []。'
+}
+function reviewTasks(src,answer){
+ const clean=answer.trim().replace(/^```(json)?\s*|\s*```$/gi,'')
+ let a
+ try{
+  const parsed=JSON.parse(clean)
+  a=Array.isArray(parsed)?parsed:parsed?.tasks
+  if(!Array.isArray(a))return null
+  a=a.map(x=>typeof x==='string'?x:x?.title)
+ }catch{
+  if(/^[\[{]/.test(clean))return null
+  a=clean.split(/\r?\n/).filter(s=>/^(\s*[-*•]|\s*\d+[、.）)])/u.test(s))
+   .map(s=>s.replace(/^\s*(?:[-*•]|\d+[、.）)])\s*(?:\[ \])?\s*/u,''))
+ }
+ const rows=[...new Set(a.filter(x=>typeof x==='string').map(x=>x.trim()).filter(Boolean))]
+ return rows.length?{src,rows:rows.map(title=>({title,checked:true})),confirmed:0}:null
+}
+function sampleText(){return ai.skill==='chat'?'今天还有哪些待办？':ai.skill==='extract'?taskEx:OFFICE_EXAMPLE}
+function sendAI(){
+ const val=ai.input.trim()
+ if(busy)return
+ if(!val){$('#prompt')?.focus();return notify('先输入要处理的内容。','look')}
+ // Reads of the local task list never become model context, even in subsequent turns.
+ const local=ai.skill==='chat'&&parseQuick(val).kind==='list'
+ if(!local&&!model.model){
+  go('model');notify('先配置模型，返回后可继续发送。','look');return
+ }
+ const instruction=instructions[ai.skill]||D.custom.find(x=>x.id===ai.skill)?.prompt
+ if(!instruction)return notify('请重新选择技能。','look')
+ const messages=[{role:'system',content:instruction}]
+ if(ai.skill==='chat'){
+  for(let i=Math.max(0,ai.log.length-12);i<ai.log.length;i+=2){
+   const last=ai.log[i+1]
+   if(last&&!last.local&&!last.stopped&&!last.error){
+    messages.push({role:'user',content:ai.log[i].text},{role:'assistant',content:last.text})
+   }
+  }
+ }
+ messages.push({role:'user',content:val})
+ ai.choices=null;ai.input=''
+ const reply={text:'',local,source:local?'本机待办':model.model}
+ ai.log.push({me:true,text:val,local},reply)
+ if($('#prompt'))$('#prompt').value=''
+ if(local){
+  const rows=today().filter(t=>!t.done)
+  reply.text=greeting(rows.length?'今天还有 '+rows.length+' 件事。':'今天的待办都完成啦！')+
+   rows.map((t,i)=>'\n'+(i+1)+'. '+(t.due?hm(t.due)+'  ':'')+t.title).join('')
+  aiRender();return
+ }
+ busy=uid()
+ aiRender();rest();WZ.think(true)
+ post('ai.send',{id:busy,messages})
+}
+let streamFrame=0
+function receiveAI(m){
+ if(!busy||m.id!==busy)return
+ const reply=ai.log.at(-1)
+ if(m.type==='ai.delta'){
+  reply.text+=m.text
+  if(!streamFrame&&page==='ai')streamFrame=requestAnimationFrame(()=>{
+   streamFrame=0
+   if(page!=='ai'||m.id!==busy)return
+   const log=$('#chatlog'),bottom=log.scrollHeight-log.scrollTop-log.clientHeight<70
+   const node=log.querySelector('.chatrow:last-child .msg')
+   if(node)node.textContent=reply.text
+   if(bottom)log.scrollTop=log.scrollHeight
+  })
+  return
+ }
+ if(!['ai.error','ai.done'].includes(m.type))return
+ busy='';WZ.think(false)
+ if(m.type==='ai.error'||!reply.text.trim()){
+  reply.error=true
+  reply.text+=(reply.text?'\n\n':'')+(m.text||'模型未返回内容，请检查模型配置。')
+ }else{
+  if(ai.skill==='extract'){
+   ai.choices=reviewTasks(ai.log.at(-2).text,reply.text)
+   if(!ai.choices&&/^\s*\[\s*\]\s*$/.test(reply.text))reply.text='没有识别到明确的待办。'
+  }
+  WZ.do('yay')
+ }
+ aiRender()
+ if(page!=='ai')say(reply.error?'模型请求失败。':'回复写好了。','returnAI','查看对话')
+}
+function abort(){
+ if(!busy)return
+ const id=busy;busy='';post('ai.stop',{id})
+ const reply=ai.log.at(-1);reply.stopped=true;reply.text||='已停止。'
+ WZ.think(false);aiRender()
+}
+function confirmList(){
+ let rows=ai.choices?.rows?.filter(t=>t.checked&&t.title.trim())
+ if(!rows?.length)return notify('至少选一条有内容的待办吧。','look')
+ let add=rows.map(t=>({id:uid(),title:t.title.trim(),time:now()}))
+ D.tasks.unshift(...add);save();ai.choices.confirmed=rows.length
+ tab='today';go('home');say('已加入 <strong>'+rows.length+'</strong> 条待办。','returnAI','返回对话','yay')
+}
+async function copyResult(){
+ let t=ai.choices?.rows?.filter(x=>x.checked).map(x=>'- [ ] '+x.title).join('\n')||ai.log.at(-1).text
+ try{await navigator.clipboard.writeText(t);notify('复制好了。')}catch{
+ let a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select()
+ let ok=false;try{ok=document.execCommand('copy')}catch{}a.remove()
+ notify(ok?'复制好了。':'无法自动复制，请选中文字手动复制。','look')
+ }
+}
+function library(){
+ return `<div class="between"><span class="mini">点技能名称开始使用</span>${btn('addSkill',ic('add',16)+'新建技能','link')}</div><div class="block smallpad">${skills().map(([k,l,i])=>`<div class="f lineitem">${btn('use:'+k,ic(i)+esc(l),'grow')}${k.startsWith('c_')?icon('editSkill:'+k,'write','编辑技能'):'<span class="mini">内置</span>'}${icon('use:'+k,'go','使用技能')}</div>`).join('')}</div>`+explain('自定义技能会出现在快捷浮窗的技能栏和 AI 菜单里，可随时编辑。')
+}
+function skillForm(){
+ return field('技能名称',boxInput('skillName',viewdata.name,'例如，项目汇报','maxlength="16"'))+field('提示词（Prompt）',boxText('instruction',viewdata.prompt,'将输入润色为正式的项目汇报，保留数字、单位和待复核状态。',5))+btn('fillPrompt',ic('bulb',16)+'使用汇报模板','link')+explain('每次运行时都会附上本次输入。快捷技能使用你在模型配置中保存的服务。')+'<div class="error"></div>'+buttons('saveSkill',viewdata.id?'保存修改':'保存技能','取消')+(viewdata.id?btn('removeSkill','删除技能','minor danger tail'):'')
+}
+function saveSkill(){
+ let name=$('#skillName').value.trim(),prompt=$('#instruction').value.trim()
+ if(!name||!prompt)return error('请填写名称和提示词。')
+ if(skills().some(([id,l])=>id!==viewdata.id&&l===name))return error('技能重名了，换一个名称吧。')
+ let data={name,prompt,id:viewdata.id||'c_'+uid()}
+ if(viewdata.id)Object.assign(D.custom.find(x=>x.id===viewdata.id),data)
+ else D.custom.unshift(data)
+ save();back();notify('技能「'+name+'」已保存。')
+}
+const addressNames = {dad:'爸爸',mom:'妈妈',none:'不加称呼',custom:'自定义'}
+const addressBox = $('#addressDialog')
+function preferredName(opts=D.address){
+ if(opts?.mode==='custom')return typeof opts.custom==='string'?opts.custom.trim():''
+ return opts?.mode==='dad'||opts?.mode==='mom'?addressNames[opts.mode]:''
+}
+// Only personal greetings use the form of address. Document content never goes through this function.
+function greeting(words,name=preferredName()){
+ return name?name+'，'+words:words
+}
+function selectedAddress(){
+ return {mode:$('#addressDialog input:checked').value,custom:$('#addressCustom').value.trim()}
+}
+function showNamePreview(){
+ const opts=selectedAddress(),name=preferredName(opts),custom=opts.mode==='custom'
+ $('#addressInput').hidden=!custom
+ $('#addressSample').textContent=custom&&!name?'输入一个昵称，听听旺仔会怎么说。':greeting('今天也辛苦啦！',name)
+ $('#addressApply').disabled=custom&&!name
+}
+function openAddress(){
+ const chosen=D.address?.mode
+ const saved=['dad','mom','none','custom'].includes(chosen)?chosen:'none'
+ addressBox.innerHTML='<div class="between"><div class="headname" id="addressTitle">旺仔怎么称呼你？</div>'+icon('addrCancel','close','关闭称呼设置')+'</div>'+
+ '<div class="addressChoices" role="radiogroup" aria-label="选择称呼">'+
+ Object.entries(addressNames).map(([mode,label])=>'<label><input type="radio" name="addr" value="'+mode+'" '+(saved===mode?'checked':'')+'><span>'+label+'</span></label>').join('')+
+ '</div><div id="addressInput">'+boxInput('addressCustom',D.address?.custom||'','输入称呼，例如「小林」','maxlength="16" autocomplete="off" aria-label="自定义称呼"')+'</div>'+
+ '<div id="addressExample">'+ic('chat',19)+'<div><div class="mini">旺仔会这样说</div><div aria-live="polite" id="addressSample"></div></div></div>'+
+ '<div class="mini">'+(persistent?'保存在这台电脑，随时可以右键旺仔切换。':'本机存储不可用，称呼仅本次打开有效。')+'</div>'+
+ '<div class="actions">'+btn('addrCancel','取消','secondary')+btn('addrSave','保存称呼','primary','id="addressApply"')+'</div>'
+ showNamePreview()
+ addressBox.showModal()
+ $('#addressDialog input:checked').focus()
+}
+addressBox.addEventListener('input',showNamePreview)
+addressBox.addEventListener('change',e=>{
+ if(e.target.type==='radio' && e.target.value==='custom')$('#addressCustom').focus()
+})
+function applyAddress(){
+ const opts=selectedAddress()
+ if(opts.mode==='custom'&&!opts.custom)return
+ D.address=opts
+ save()
+ addressBox.close()
+ const name=preferredName()
+ const current=$('[data-a="address"] .mini')
+ if(current)current.textContent=name||addressNames.none
+ if(page==='ai'&&!ai.log.length)aiRender()
+ if(page==='home')drawList()
+ if(alert){showAlert();return}
+ if(busy)return rest()
+ notify((name?greeting('我记住啦！'):'好，以后直接打招呼！')+(persistent?'':'（仅本次有效）'))
+}
+
+function settings(){
+ return `<div class="block smallpad">${[['address','chat','称呼设置',preferredName()||addressNames.none],['model','db','模型配置',model.name],['library','spark','AI 快捷技能',skills().length+' 项'],['health','drop','喝水与休息','提醒间隔'],['focus','clock','专注时钟',D.focus?'计时中':D.minutes+' 分钟'],['help','help','交互指南','快捷键与示例']].map(([a,i,l,d])=>btn(a,ic(i,18)+l+'<span class="mini">'+esc(d)+'</span>'+ic('go',15),'lineitem grow')).join('')}</div>`+
+
+ explain('旺仔办公 · V1.2<br>'+(persistent?'待办、笔记、提醒和个人设置保存在本机。':'本机存储不可用，修改仅在本次运行有效。')+'对话随进程退出清空。仅使用 AI 时发送输入及当前对话上下文。其他笔记和待办不会自动发给模型。')
+}
+const providers=['OpenAI 兼容','本地 Ollama','企业内网']
+function modelForm(){
+ const m=model
+ const keyHint=m.hasKey?'已保存密钥，地址不变时留空沿用':'无鉴权的本地服务可以留空'
+ return `<div class="notice">${ic('lock',16)}密钥由 Windows 当前账户加密保存。请使用 HTTPS 或可信的本地服务。测试会发出实际请求。</div>`+
+ field('模型来源',`<select id="provider" class="control">${providers.map(l=>`<option ${l===m.name?'selected':''}>${l}</option>`).join('')}</select>`)+
+ field('API 地址',boxInput('endpoint',m.base,'https://api.openai.com/v1','autocomplete="off" maxlength="2048"'))+
+ field('模型 ID',boxInput('modelID',m.model,'填写服务端提供的模型名称','autocomplete="off" maxlength="160"'))+
+ field('API Key',boxInput('apiKey','',keyHint,'type="password" autocomplete="new-password" maxlength="4096"'))+
+ `<div class="between"><label class="checkrow"><input type="checkbox" id="stream" ${m.stream?'checked':''}>流式输出</label><label class="checkrow" ${m.hasKey?'':'hidden'}><input type="checkbox" id="clearKey">移除已存密钥</label></div>
+ <div class="error" role="status"></div><div class="actions">${btn('testModel','测试连接','secondary')}${btn('saveModel','保存配置','primary')}</div>`
+}
+function checkConfig(saveIt){
+ const name=$('#provider').value,base=$('#endpoint').value.trim(),model=$('#modelID').value.trim()
+ try{
+  const uri=new URL(base)
+  if(!/^https?:$/.test(uri.protocol)||uri.password||uri.username||uri.search||uri.hash)throw Error()
+ }catch{return error('请填写有效的 HTTP(S) 地址，不包含凭据或参数。','#endpoint')}
+ if(!model)return error('请填写模型 ID。','#modelID')
+ const config={name,base,model,key:$('#apiKey').value.trim(),stream:$('#stream').checked,clearKey:$('#clearKey').checked}
+ if(config.clearKey&&config.key)return error('需要修改密钥时，请取消勾选移除。')
+ const status=$('.error')
+ status.classList.remove('good')
+ status.textContent=saveIt?'正在保存…':'正在请求模型…'
+ if(!saveIt)$('[data-a="testModel"]').disabled=true
+ post(saveIt?'model.save':'model.test',{config})
+}
+function help(){
+ return `<div class="mini">旺仔办公 · V1.2</div><div class="block smallpad">${[['tryextract','list','把评审意见拆成待办','勾选后保存'],['tryreport','write','润色一段工作汇报','流式输出'],['tryremind','bell','用一句话设置提醒','先确认时间'],['demoFocus','clock','体验一次专注','10 秒'],['healthDemo:water','drop','叫旺仔一起喝水','动作预览']].map(([a,i,l,r])=>btn(a,ic(i)+l+'<span class="mini">'+r+'</span>'+ic('go',15),'lineitem grow')).join('')}</div>
+ <div class="info">单击旺仔可以摸头，双击开合浮窗。拖动旺仔或浮窗顶栏可移动，右键旺仔可切换称呼。点击图钉后，点空白处也能保留浮窗。</div>
+ <div class="info">Alt + W 唤起快捷办公，Esc 返回或收起。Enter 发送，Shift + Enter 换行。</div>${explain('使用 AI 前，请打开设置，填写模型地址和模型 ID。桌宠只在运行时提供提醒。')}${btn('home','回到快捷办公','primary wide')}`
+}
+function trigger(a,el){
+ let [k,x]=a.split(':')
+ if(!['mode','examples','choose'].includes(k))pop.hidden=true
+ switch(k){
+
+ case 'hide':setOpen(false);break
+ case 'address':openAddress();break
+ case 'addrSave':applyAddress();break
+ case 'addrCancel':addressBox.close();break
+ case 'pin':pinned=!pinned;post('pin',{value:pinned});titlebar();notify(pinned?'已固定，点空白处也不会收起。':'已取消固定。','look');break
+ case 'back':back();break
+ case 'home':case 'model':case 'library':case 'settings':case 'health':case 'help':case 'focus':go(k);break
+ case 'quick':quickSubmit();break
+ case 'mode':menu(el,Object.entries(modes).map(([id,[i,l]])=>['setmode:'+id,l,i]));break
+ case 'setmode':mode=x;render();$('#quick').focus();break
+ case 'examples':showExamples(el);break
+ case 'ex':
+ mode='auto';draft=['20 分钟后提醒我参加评审','记一下 明天讨论一下旺仔的交互设计','专注 25 分钟','提取待办 '+taskEx,'帮我润色 '+OFFICE_EXAMPLE,'今天还有哪些待办？'][Number(x)];render();$('#quick').focus();break
+ case 'tryremind':tab='today';go('home');trigger('ex:0');break
+ case 'note':case 'remind':case 'new':{
+ let note=k==='note'||(k==='new'&&tab==='notes'),r=k==='remind'
+ if(r&&draft.trim()){let info=parseQuick(draft);go('task',{...(info.kind==='task'?info:{title:draft}),quick:true,alarm:true,heading:'定时提醒'});return}
+ go(note?'note':'task',{title:draft,quick:!!draft,alarm:r,heading:r?'定时提醒':undefined});$('#editTitle').focus();break}
+ case 'today':case 'all':case 'notes':tab=k;render();break
+ case 'goall':tab='all';go('home');break
+ case 'check':{
+ let t=D.tasks.find(t=>t.id===x);t.done=!t.done
+ if(t.done)forgetReminder(t.id)
+ save();drawList()
+ notify(t.done?'又完成一件，真棒！':'这件事放回待办啦。',t.done?'yay':'look')
+ break}
+ case 'edit':{
+ let n=tab==='notes',t=(n?D.notes:D.tasks).find(t=>t.id===x);go(n?'note':'task',{...t,heading:n?'编辑笔记':'编辑待办'});break}
+ case 'alarm':{
+ let v=el.getAttribute('aria-checked')!=='true';el.setAttribute('aria-checked',v);$('#alarmOptions').hidden=!v
+ if(!viewdata.id)$('[data-a="saveItem"]').textContent=v?'确认提醒':'加入待办';break}
+ case 'after':$('#editDue').value=dt(plus(Number(x)));break
+ case 'saveItem':saveItem();break
+ case 'delItem':
+ if(!el.dataset.confirming){el.dataset.confirming=1;el.textContent='确认删除？';return}
+ forgetReminder(viewdata.id)
+ if(page==='note')D.notes=D.notes.filter(t=>t.id!==viewdata.id);else D.tasks=D.tasks.filter(t=>t.id!==viewdata.id)
+ save();go('home');notify('已经删除。','look');break
+ case 'fromNote':if($('#editTitle').value.trim()){viewdata.title=$('#editTitle').value;launchAI('extract',viewdata.title,true)}else error('先写入一段笔记。');break
+ case 'testItem':queueAlert({title:$('#editTitle').value.trim()||'该参加项目评审了。',demo:true,k:'task'});break
+ case 'minutes':D.minutes=Number(x);save();render();break
+ case 'startFocus':{let m=Number($('#minutes').value);if(!Number.isInteger(m)||m<1||m>180)return error('时长应为 1 到 180 分钟的整数。');startFocus(m*60);break}
+ case 'demoFocus':
+ if(D.focus){go('focus');notify('有一轮专注在进行中。','look');break}
+ if(page!=='focus')go('focus')
+ startFocus(10);break
+ case 'pauseFocus':{let f=D.focus;if(f.paused)f.end=now()+f.left;else f.left=Math.max(0,f.end-now());f.paused=!f.paused;save();render();break}
+ case 'stopFocus':D.focus=null;save();render();notify('专注已结束，休息一下吧。','wave');break
+ case 'interval':{let [id,m]=x.split('-');D.health[id]=Number(m);D.health[id+'Time']=now()+Number(m)*60000;save();render();notify(+m?'已设置为每 '+m+' 分钟提醒。':'提醒已关闭。','look');break}
+ case 'healthDemo':queueAlert({k:x,demo:true,title:x==='water'?'喝水时间到，和我一起喝吧！':'站起来伸个懒腰吧！'});break
+ case 'show-alert':showAlert();break
+ case 'snooze':case 'finish':closeAlert(k==='snooze');break
+ case 'tryextract':launchAI('extract',taskEx);break
+ case 'tryreport':launchAI('polish',OFFICE_EXAMPLE);break
+ case 'asktoday':launchAI('chat','今天还有哪些待办？',true);break
+ case 'ai':case 'returnAI':if(k==='ai'&&draft){launchAI('chat',draft)}else{go('ai');if(!ai.choices)$('#chatlog').scrollTop=$('#chatlog').scrollHeight}break
+ case 'use':{let v=page==='home'?draft:ai.input;launchAI(x,v,!!v.trim());if(!busy||ai.skill===x)draft='';break}
+ case 'choose':if(!busy)menu(el,aiActions().map(([id,l,i])=>['pick:'+id,l,i]));break
+ case 'pick':launchAI(x,ai.input);break
+ case 'sampleAI':case 'runSample':if(!busy){ai.input=sampleText();$('#prompt').value=ai.input;$('#prompt').focus();if(k==='runSample')sendAI()}break
+ case 'sendAI':sendAI();break
+ case 'halt':abort();break
+ case 'newChat':abort();ai={skill:'chat',input:'',log:[],choices:null};render();break
+ case 'copy':copyResult();break
+ case 'retry':if(!busy){ai.log.pop();ai.input=ai.log.pop()?.text||'';ai.choices=null;aiRender();sendAI()}break
+ case 'toNote':go('note',{title:ai.choices?.rows.filter(r=>r.checked).map(r=>'• '+r.title).join('\n')||ai.log.at(-1).text});break
+ case 'expand':el.textContent=$('#original').classList.toggle('more')?'收起':'展开';break
+ case 'makeList':{let t=ai.skill==='extract'?ai.log.at(-2).text:ai.log.at(-1).text;launchAI('extract',t,true);break}
+
+ case 'confirmList':confirmList();break
+ case 'dismissDraft':ai.choices=null;aiRender();rest();break
+ case 'addSkill':go('skill');break
+ case 'editSkill':go('skill',{...D.custom.find(t=>t.id===x),heading:'编辑技能'});break
+ case 'fillPrompt':$('#skillName').value='汇报优化';$('#instruction').value='请润色为简洁、正式的项目汇报，保留数字、单位和待复核等状态。';break
+ case 'saveSkill':saveSkill();break
+ case 'removeSkill':
+ if(!el.dataset.confirming){el.dataset.confirming=1;el.textContent='确认删除技能？';return}
+ D.custom=D.custom.filter(t=>t.id!==viewdata.id);if(ai.skill===viewdata.id)ai.skill='chat';save();back();break
+ case 'testModel':case 'saveModel':checkConfig(k==='saveModel');break
+ }
+}
+document.addEventListener('click',e=>{
+ let el=e.target.closest('[data-a]')
+ if(el){trigger(el.dataset.a,el);return}
+ if(!pop.hidden){pop.hidden=true;return}
+ if(e.target===document.body&&!pinned&&open)setOpen(false)
+})
+document.addEventListener('input',e=>{
+ let el=e.target
+ if(el.id==='quick'){draft=el.value;quickHint()}
+ if(el.id==='prompt')ai.input=el.value
+ if(el.id==='minutes'&&Number.isInteger(+el.value)&&+el.value<=180&&+el.value>0){D.minutes=+el.value;paintTimer();$$('.chip').forEach(b=>b.classList.toggle('sel',b.dataset.a==='minutes:'+el.value))}
+ if(el.dataset.idx!==undefined&&ai.choices){
+ let row=ai.choices.rows[Number(el.dataset.idx)]
+ if(el.type==='checkbox')row.checked=el.checked;else row.title=el.value
+ let n=ai.choices.rows.filter(x=>x.checked&&x.title.trim()).length
+ $('#confirmList').textContent='加入待办（'+n+'）';$('#confirmList').disabled=!n
+ }
+})
+document.addEventListener('change',e=>{
+ if(e.target.id==='provider'){
+
+  const i=e.target.selectedIndex
+  $('#endpoint').value=['https://api.openai.com/v1','http://localhost:11434/v1',''][i]
+  $('#modelID').value=i===1?'qwen3:8b':''
+  $('#apiKey').value='';$('#clearKey').checked=false
+  $('.error').textContent=''
+ }
+})
+document.addEventListener('keydown',e=>{
+ if(e.isComposing||e.keyCode===229)return
+ if(addressBox.open){
+  if(e.key==='Enter'&&e.target.id==='addressCustom'){e.preventDefault();applyAddress()}
+  return
+ }
+ if(e.key==='Escape'){e.preventDefault();back();return}
+ if(e.key==='Enter'&&!e.shiftKey){
+ let id=e.target.id,a=id==='quick'?'quick':id==='prompt'?'sendAI':id==='editTitle'&&e.ctrlKey?'saveItem':null
+ if(a){e.preventDefault();trigger(a)}
+ }
+})
+
+bar.addEventListener('pointerdown',e=>{
+ if(e.button===0&&!e.target.closest('button'))post('drag')
+})
+bridge.addEventListener('message',({data:m})=>{
+ switch(m.type){
+ case 'open':
+  open=true
+  if(!warned&&m.hotkey===false){warned=true;notify('Alt + W 被占用，请双击旺仔打开。','look')}
+  if(m.page==='address'){if(!addressBox.open)openAddress();return}
+  if(m.page==='focus'&&page!=='focus')go('focus')
+  if(m.page==='alert'&&alert){if(addressBox.open)addressBox.close();$('#alert').classList.add('shown');$('[data-a="finish"]')?.focus();return}
+  if(!addressBox.open&&!alert){
+   if(page==='home')$('#quick')?.focus()
+   if(page==='ai')$('#prompt')?.focus()
+  }
+  break
+ case 'tick':tick();break
+ case 'model.config':{
+  const previous=model
+  model={...m.config,name:m.config.name||'未配置'}
+  if(m.saved){
+   if(previous.base!==model.base||previous.model!==model.model){
+    abort()
+    // Do not forward the previous service's chat history to a new destination.
+    ai={skill:ai.skill,input:ai.input,log:[],choices:null}
+   }
+   if(page==='model'){ $('#apiKey').value='';back() }
+   notify('模型配置已保存。')
+  }else if(page==='settings'||(page==='model'&&!$('#endpoint').value)||page==='ai')render()
+  break}
+ case 'model.test':case 'model.error':
+  if(page==='model'){
+   const el=$('.error');el.textContent=m.text;el.classList.toggle('good',!!m.ok)
+   $('[data-a="testModel"]').disabled=false
+  }
+  break
+ case 'ai.delta':case 'ai.done':case 'ai.error':receiveAI(m);break
+ }
+})
+render()
+post('ready')
+post('model.get')
+if(alert)showAlert()
+tick()
+</script>
+</body>
+</html>

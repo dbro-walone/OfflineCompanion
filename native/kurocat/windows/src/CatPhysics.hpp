@@ -17,6 +17,7 @@
 
 #include "../../shared/CompanionMotion.hpp"
 #include "../../shared/CharacterCues.hpp"
+#include "OfficeCue.hpp"
 
 enum class CatCoatTheme : int {
     ClassicBlack = 0,
@@ -947,6 +948,7 @@ public:
 
     companion::Motion companionMotion;
     biped::CharacterCues characterCues;
+    OfficeCue officeCue;
     // Contact weights let different rigs keep their own rest pose and the same key locations.
     Spring1D contactLeft, contactRight, greeting, waveAmount;
 
@@ -987,7 +989,7 @@ public:
             lastGamepadActivity = now;
         }
         hadGamepad = gamepadConnected();
-        double lastAny = std::max({engine.lastKeyActivityTime,engine.lastMouseMoveTime,lastPetTime_,lastGamepadActivity,lastSkinSwapWakeTime_});
+        double lastAny = std::max({engine.lastKeyActivityTime,engine.lastMouseMoveTime,lastPetTime_,lastGamepadActivity,lastSkinSwapWakeTime_,officeCue.requested});
         double idleSec = (!settings.alwaysHunt && !isSkinSwapping() && lastAny > 0.0) ? (now - lastAny) : 0.0;
         const bool enhanced = settings.companionEnabled && !settings.alwaysHunt;
         if (enhanced && !isSkinSwapping()) {
@@ -1164,15 +1166,34 @@ public:
             engine.leftMouseDown || engine.rightMouseDown || engine.otherMouseDown ||
             now - engine.lastMouseClickTime < 0.20 || dizzy > 0.1f || anger > 0.12f ||
             scruffDizzyIntensity.value > 0.1f || sleepiness > 0.15f || lie > 0.1f;
-        const auto cue = companionMotion.update({now, idleSec,
+        if (officeCue.animating())
+            officeCue.step(now,dt,busy || !bipedRig || petHeadIntensity > .15f);
+        auto cue = companionMotion.update({now, idleSec,
             cursor.x - (beagleSkin || douniSkin ? 248.f : SeatAnchor.x), cursor.y - (bipedRig ? 111.f : 124.f),
-            busy, settings.petInteraction && isCurrentlyPetting_ && petHeadIntensity > 0.5f});
+            busy || officeCue.active(), settings.petInteraction && isCurrentlyPetting_ && petHeadIntensity > 0.5f});
+        const bool officeWave = officeCue.active() && officeCue.action == OfficeCue::Wave;
+        if (officeWave) {
+            const float angle = 3.14159265f * float(now - officeCue.started) / 1.75f;
+            const float u = std::sin(angle);
+            cue.wave = std::min(1.f,2.2f*u*u) * (.79f-.21f*std::cos(8*angle));
+            cue.lift = 5*u;
+            cue.tilt = -.15f*u;
+            cue.gaze = u;
+        }
+        const bool waving = officeWave || companionMotion.action() == companion::Action::Wave;
 
         if (bipedRig) {
-            characterCues.advance(dt, now, companionMotion.action() == companion::Action::Wave, greeting.value);
-            characterCues.update(now, std::min(idleSec, now - engine.lastMouseClickTime),
+            characterCues.advance(dt, now, waving, greeting.value);
+            double beat = std::min(idleSec, now - engine.lastMouseClickTime);
+            // Reuse the existing glance and drink timelines, including hand
+            // release, instead of manipulating the rig or input state.
+            if (officeCue.active() && officeCue.action == OfficeCue::Drink)
+                beat = 18. + (now - officeCue.started);
+            if (officeCue.active() && officeCue.action == OfficeCue::Think)
+                beat = 6. + (now - officeCue.started);
+            characterCues.update(now, beat,
                 std::hypot(cursor.x - SeatAnchor.x, cursor.y - 111.f), eyeGaze.point().x,
-                busy || companionMotion.active() || petHeadIntensity > .15f);
+                busy || companionMotion.active() || officeWave || petHeadIntensity > .15f);
         } else {
             characterCues = {};
         }
@@ -1486,7 +1507,7 @@ public:
                 characterCues.hover[1].step(dt,contactRight.target>0,false,
                     rightPaw.x.target,rightPaw.y.target,leftPawTyping);
             }
-            greeting.target = companionMotion.action() == companion::Action::Wave ? 1.f : 0.f;
+            greeting.target = waving ? 1.f : 0.f;
             waveAmount.target = cue.wave;
             contactLeft.step(dt,560,34);
             contactRight.step(dt,560,34);

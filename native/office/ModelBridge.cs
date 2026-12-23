@@ -1,0 +1,323 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace Wangzai.Office
+{
+    // Only explicit commands from the local office view can start an HTTP request.
+    // No chat history or API credentials are sent through the native pet process.
+    internal sealed class ModelBridge : IDisposable
+    {
+        private sealed class Notice : Exception { public Notice(string message) : base(message) { } }
+        private sealed class Settings
+        {
+            public string Name = "", Base = "", Model = "", Key = "";
+            public bool Stream = true;
+
+            public Uri Endpoint()
+            {
+                Uri uri;
+                if (!Uri.TryCreate(Base, UriKind.Absolute, out uri) ||
+                    (uri.Scheme != "http" && uri.Scheme != "https") || uri.UserInfo != "" ||
+                    uri.Fragment != "" || uri.Query != "" || Base.Contains("\\") || Base.Any(char.IsControl))
+                    throw new Notice("请填写 HTTP 或 HTTPS 模型地址，不能包含账号、查询参数或片段。");
+                string path = uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
+                if (uri.AbsolutePath.Trim('/') == "") path += "/v1";
+                if (!uri.AbsolutePath.TrimEnd('/').EndsWith("/chat/completions", StringComparison.Ordinal))
+                    path += "/chat/completions";
+                return new Uri(path, UriKind.Absolute);
+            }
+
+            public Settings Updated(JObject input)
+            {
+                if (input == null) throw new Notice("缺少模型配置。");
+                var r = new Settings {
+                    Name = ((string)input["name"] ?? "").Trim(),
+                    Model = ((string)input["model"] ?? "").Trim(),
+                    Base = ((string)input["base"] ?? "").Trim().TrimEnd('/'),
+                    Key = ((string)input["key"] ?? "").Trim(),
+                    Stream = (bool?)input["stream"] ?? true
+                };
+                if (r.Model.Length == 0 || r.Model.Length > 512 || r.Model.Any(char.IsControl))
+                    throw new Notice("请填写有效的模型 ID。");
+                if (r.Base.Length > 2048 || r.Name.Length > 128)
+                    throw new Notice("模型地址或名称过长。");
+                r.Endpoint();
+                if ((bool?)input["clearKey"] == true) r.Key = "";
+                else if (r.Key.Length == 0 && r.Base == Base) r.Key = Key;
+                if (r.Key.Length > 8192 || r.Key.Any(c => c <= 32 || c > 126))
+                    throw new Notice("请检查密钥是否包含空格或非法字符。");
+                return r;
+            }
+        }
+
+        private readonly string file;
+        private readonly Action<JObject> post;
+        private readonly HttpClient client;
+        private Settings current = new Settings();
+        private Pending chat, test;
+        private volatile bool closed;
+        private bool unreadable;
+        private sealed class Pending
+        {
+            public JToken Id;
+            public volatile bool Stopped;
+            public readonly CancellationTokenSource Cancel = new CancellationTokenSource();
+            public void Stop()
+            {
+                Stopped = true;
+                // Some .NET Framework transport cancellation callbacks may do synchronous work.
+                Task.Run(() => { try { Cancel.Cancel(); } catch (ObjectDisposedException) {} });
+            }
+        }
+
+        public ModelBridge(Action<JObject> post, string file = null)
+        {
+            this.post = post;
+            this.file = file ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Wangzai", "Office", "model.dat");
+            client = new HttpClient(new HttpClientHandler {
+                AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false,
+                AutomaticDecompression = DecompressionMethods.Deflate | DecompressionMethods.GZip
+            }) { Timeout = Timeout.InfiniteTimeSpan };
+            if (!File.Exists(this.file)) return;
+            try
+            {
+                var bytes = ProtectedData.Unprotect(File.ReadAllBytes(this.file), null, DataProtectionScope.CurrentUser);
+                current = JsonConvert.DeserializeObject<Settings>(Encoding.UTF8.GetString(bytes)) ?? new Settings();
+            }
+            catch (Exception) { unreadable = true; }
+        }
+
+        private void Save(Settings next)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            var encrypted = ProtectedData.Protect(Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(next)),
+                null, DataProtectionScope.CurrentUser);
+            string temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllBytes(temp, encrypted);
+                if (File.Exists(file)) File.Replace(temp, file, null);
+                else File.Move(temp, file);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
+            current = next;
+            unreadable = false;
+        }
+
+        private void Emit(object data) { if (!closed) post(JObject.FromObject(data)); }
+
+        // Calls come from the window thread. Each worker owns an immutable settings snapshot.
+        public void Handle(JObject request)
+        {
+            if (closed || request == null) return;
+            string type = request.Value<string>("type");
+            JToken id = request["id"];
+            try
+            {
+                switch (type)
+                {
+                    case "model.save":
+                    case "model.get":
+                        if (type == "model.save") Save(current.Updated(request["config"] as JObject));
+                        Emit(new {
+                            type = "model.config", saved = type == "model.save",
+                            config = new { name = current.Name, @base = current.Base, model = current.Model,
+                                stream = current.Stream, hasKey = current.Key.Length > 0 }
+                        });
+                        if (unreadable) throw new Notice("无法读取已加密的模型设置，请重新配置。");
+                        return;
+                    case "model.test":
+                        var config = current.Updated(request["config"] as JObject);
+                        test?.Stop();
+                        test = Start(config, new JArray(new JObject { ["role"] = "user", ["content"] = "请只回复 OK。" }), null);
+                        return;
+                    case "ai.send":
+                        if (id == null || (id.Type != JTokenType.Integer && id.Type != JTokenType.String))
+                            throw new Notice("缺少会话编号。");
+                        if (string.IsNullOrEmpty(current.Model)) throw new Notice("请先在设置中配置模型。");
+                        JArray messages = request["messages"] as JArray;
+                        if (messages == null || messages.Count < 1 || messages.Count > 200) throw new Notice("对话过长，请新建对话。");
+                        int length = 0;
+                        var safe = new JArray();
+                        foreach (JToken item in messages)
+                        {
+                            string role = (string)item["role"], content = (string)item["content"];
+                            if (content == null || !(role == "system" || role == "user" || role == "assistant"))
+                                throw new Notice("消息格式无效。");
+                            if ((length += content.Length) > 512000) throw new Notice("内容过长，请分段发送。");
+                            safe.Add(new JObject { ["role"] = role, ["content"] = content });
+                        }
+                        chat?.Stop();
+                        chat = Start(current, safe, id);
+                        return;
+                    case "ai.stop":
+                        if (chat != null && JToken.DeepEquals(id, chat.Id)) chat.Stop();
+                        return;
+                }
+            }
+            catch (Exception ex)
+            {
+                string text = (ex as Notice)?.Message ?? "模型配置处理失败，请检查输入及本地目录权限。";
+                if (type == "model.test") Emit(new { type, ok = false, text });
+                else if (type == "ai.send") Emit(new { type = "ai.error", id, text });
+                else Emit(new { type = "model.error", text });
+            }
+        }
+
+        private Pending Start(Settings config, JArray messages, JToken id)
+        {
+            var job = new Pending { Id = id };
+            bool probe = id == null;
+            Task.Run(async () => {
+                string error = null;
+                try
+                {
+                    job.Cancel.CancelAfter(TimeSpan.FromSeconds(probe ? 45 : 240));
+                    await Complete(config, messages, part => {
+                        if (!probe && !job.Stopped) Emit(new { type = "ai.delta", id, text = part });
+                    }, job.Cancel.Token).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    error = job.Cancel.IsCancellationRequested ? "模型响应超时，请稍后重试。" :
+                        (ex as Notice)?.Message ?? (ex is JsonException ? "响应格式不兼容，请检查模型地址和流式设置。" :
+                        "连接中断，请检查服务地址、网络和证书。");
+                }
+                finally { job.Cancel.Dispose(); }
+                if (closed || job.Stopped) return;
+                if (probe) Emit(new { type = "model.test", ok = error == null, text = error ?? "连接成功，模型已回复。" });
+                else Emit(new { type = error == null ? "ai.done" : "ai.error", id, text = error ?? "" });
+            });
+            return job;
+        }
+
+        private static string Failure(int code)
+        {
+            if (code >= 300 && code < 400) return "模型地址发生跳转，请填写最终地址。";
+            if (code == 401 || code == 403) return "请检查密钥和模型访问权限。";
+            if (code == 404) return "找不到接口或模型，请检查地址和模型 ID。";
+            if (code == 429) return "请求受限，请检查额度或稍后重试。";
+            if (code == 400 || code == 422) return "请求参数不兼容，请检查模型 ID 或关闭流式输出。";
+            return "模型请求失败，请检查服务。";
+        }
+
+        private async Task Complete(Settings config, JArray messages, Action<string> delta, CancellationToken token)
+        {
+            using (var request = new HttpRequestMessage(HttpMethod.Post, config.Endpoint()))
+            {
+                if (config.Key.Length != 0)
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.Key);
+                var json = new JObject { ["model"] = config.Model, ["messages"] = messages, ["stream"] = config.Stream };
+                request.Content = new StringContent(json.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                request.Headers.Accept.ParseAdd(config.Stream ? "text/event-stream, application/json" : "application/json");
+                using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                using (token.Register(response.Dispose))
+                {
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        int code = (int)response.StatusCode;
+                        throw new Notice("HTTP " + code + " · " + Failure(code));
+                    }
+                    using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    using (var reader = new StreamReader(stream, Encoding.UTF8, true, 4096))
+                    {
+                        var parser = new Reply(delta);
+                        var chars = new char[4096];
+                        var line = new StringBuilder();
+                        int total = 0;
+                        while (true)
+                        {
+                            int n = await reader.ReadAsync(chars, 0, chars.Length).ConfigureAwait(false);
+                            token.ThrowIfCancellationRequested();
+                            if (n == 0) break;
+                            total += n;
+                            if (total > 16 * 1024 * 1024) throw new Notice("模型回复过长，请缩小提问范围。");
+                            for (int i = 0; i < n; ++i)
+                            {
+                                if (chars[i] == '\r') continue;
+                                if (chars[i] != '\n') { line.Append(chars[i]); continue; }
+                                if (parser.Line(line.ToString())) return;
+                                line.Clear();
+                            }
+                        }
+                        if (line.Length != 0 && parser.Line(line.ToString())) return;
+                        parser.End();
+                    }
+                }
+            }
+        }
+
+        // Accept ordinary JSON even if a compatible provider ignored stream=true.
+        private sealed class Reply
+        {
+            private readonly Action<string> delta;
+            private readonly StringBuilder buffer = new StringBuilder();
+            private bool json, replied, finished;
+            public Reply(Action<string> delta) { this.delta = delta; }
+            public bool Line(string line)
+            {
+                if (json || line.TrimStart().StartsWith("{", StringComparison.Ordinal) && buffer.Length == 0)
+                {
+                    json = true;
+                    buffer.AppendLine(line);
+                }
+                else if (line.StartsWith("data:", StringComparison.Ordinal))
+                    buffer.AppendLine(line.Substring(5).TrimStart());
+                else if (line.Length == 0 && buffer.Length > 0) return Flush();
+                return false;
+            }
+            private bool Flush()
+            {
+                string text = buffer.ToString().Trim();
+                buffer.Clear();
+                if (text == "") return false;
+                if (text == "[DONE]") { Verify(); return true; }
+                JObject response = JObject.Parse(text);
+                if (response["error"] != null && response["error"].Type != JTokenType.Null)
+                    throw new Notice("服务返回错误，请检查模型和请求参数。");
+                var choices = response["choices"] as JArray;
+                if (choices == null || choices.Count == 0) return false;
+                var choice = choices[0];
+                string reason = (string)choice["finish_reason"];
+                if (!string.IsNullOrEmpty(reason)) finished = true;
+                if (reason == "length") throw new Notice("输出已达到模型长度限制，请缩短输入或分段处理。");
+                var message = (choice["delta"] as JObject) ?? (choice["message"] as JObject);
+                JToken value = message?["content"];
+                string part = value is JArray arr ? string.Concat(arr.OfType<JObject>().Select(p => (string)p["text"]))
+                    : (string)value;
+                if (!string.IsNullOrEmpty(part)) { replied = true; delta(part); }
+                return false;
+            }
+            private void Verify()
+            {
+                if (!replied) throw new Notice("模型没有返回正文，请检查模型 ID 和接口格式。");
+            }
+            public void End()
+            {
+                if (buffer.Length > 0 && Flush()) return;
+                Verify();
+                if (!json && !finished) throw new Notice("流式回复意外中断，请重试。");
+            }
+        }
+
+        public void Dispose()
+        {
+            closed = true;
+            chat?.Stop();
+            test?.Stop();
+            client.Dispose();
+        }
+    }
+}

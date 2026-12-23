@@ -27,6 +27,18 @@ Windows 版支持随程序附带默认角色。将可信的角色包命名为 `D
 
 纯净版直接从随包目录加载，首次显示伏案造型，之后记住选择。右键菜单可切换造型、缩放和调整互动。它使用独立的 `HKCU\Software\OfflineCompanionPortrait` 设置，跳过常规角色库、插件及拖入导入，保留完整版的设置和原有启动项。角色图像仅供本地打包，公开构建使用合成测试图。
 
+### 纯净版快捷办公 V1.1 / V1.2
+
+办公扩展需要 Windows x64、.NET Framework 4.8、Microsoft Edge WebView2 Runtime。把构建产物中的整个 `Office` 目录保留在纯净版程序旁边。桌宠在启动时拉起独立的隐藏办公进程以恢复提醒。无该目录时仍可使用原有桌宠。公开构建不含私人角色。
+
+- 双击桌宠或按 Alt + W 开合浮窗，右键可直接打开快捷办公或称呼设置。拖动标题栏移动，图钉固定，Esc 返回或收起。Shift + 双击保留原有编辑操作。
+- 输入“20 分钟后提醒我开会”“记一下周五评审”“专注 25 分钟”可在本机识别。笔记、待办和定时提醒可修改和删除。提醒可延后 10 分钟，支持专注暂停、喝水和久坐提醒。浮窗收起仍工作，完全退出后无后台通知，再启动检查到期项。
+- 设置里的称呼默认为不加称呼，可选爸爸、妈妈或自定义。称呼用于问候与提醒，不注入文稿和模型指令。
+- 在设置中选择 OpenAI 兼容、企业内网或本地 Ollama。填写 API 根地址或带版本号的路径、实际模型 ID 和按需使用的 API Key。Ollama 可使用 http://localhost:11434/v1 和本机已安装的模型名称。测试连接会发送一次真实请求，保存后生效。服务不支持流式时可主动关闭。使用 HTTPS 或可信本地服务。
+- 对话支持停止、重试、复制和存为笔记。润色、精简、翻译、摘要、提待办及自定义提示词均使用选定模型。提取结果需要逐条审阅、选择和确认后才会写入本机。
+- 数据位于 `%LOCALAPPDATA%\Wangzai\Office`。清单、提醒与自定义技能使用本机 WebView2 配置文件，模型配置使用当前 Windows 用户的 DPAPI 单独加密。对话仅留在内存。使用 AI 会把当前输入、指令及最近几轮相关对话送到指定服务。切换地址不复用原密钥和对话。不会自动发送笔记库、原始键鼠事件或角色素材。
+- 原生进程仅收发数字窗口命令，逐帧计算、键鼠反馈不依赖模型、存储或 WebView2。Windows 环境可用 `pwsh -File native/office/check-windows.ps1` 构建并验证模型协议与真实浮窗。托管 CI 还使用合成角色测试两个进程联动和退出。
+
 ### 添加独立角色
 
 1. 将解压目录 Roles 中的 Mint.kurocat 或 Dawn.kurocat 拖到桌宠上，也可选择「角色与皮肤 → 导入角色或皮肤」。新角色和已导入角色可同时存在，右键切换。内容相同的文件会去重。可在设置中删除已导入的角色。
@@ -58,7 +70,6 @@ Windows 版支持随程序附带默认角色。将可信的角色包命名为 `D
 - Windows 产品入口为 kurocat/windows/src/main.cpp。可从 x64 Native Tools Command Prompt 运行 native\\kurocat\\windows\\build.bat。独立编译生成 native\\kurocat\\windows\\OfflineCompanionNative.exe。
 - 在 Linux 上用 bash native/check-native.sh 跑共享 C++ 回归。在 Windows 开发者终端中用 pwsh -File native/smoke-windows.ps1 检查刚构建的程序。该检查要求没有同名实例，会短暂启动桌宠并退出。导入表检查覆盖常用网络库，不能代替运行时抓包。
 - macOS 与 Linux 目录保留上游代码和原有更新行为，尚未适配为此离线发行版。上游说明和脚本以原仓库布局为前提，网站及历史标签相关测试不能直接在本目录执行。
-- 后续将办公能力接入原生桌宠时，从 windows/src/main.cpp 的菜单和定时消息接入。保留 CatRenderer、CatPhysics 和 InputEngine 的原有渲染循环。当前没有合并 Rust 业务逻辑。
 
 ### 分层人形角色的可选动作
 

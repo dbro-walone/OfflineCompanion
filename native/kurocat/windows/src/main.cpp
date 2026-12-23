@@ -67,6 +67,7 @@ __CRT_UUID_DECL(IAudioMeterInformation, 0xc02216f6, 0x8c67, 0x4b5b,
 #include "../../shared/AssetDrop.hpp"
 #include "PluginOverlay.hpp"
 #include "Smtc.hpp"
+#include "OfficeBridge.hpp"
 
 #ifndef AUDCLNT_S_NO_SINGLE_PROCESS
 #define AUDCLNT_S_NO_SINGLE_PROCESS static_cast<HRESULT>(0x0889000DL)
@@ -90,7 +91,7 @@ namespace {
 
 #include "PortraitBundle.hpp"
 
-constexpr const wchar_t* APP_VERSION = L"1.9.4";
+constexpr const wchar_t* APP_VERSION = L"1.9.5";
 constexpr const wchar_t* PORTRAIT_PROP = L"OfflineCompanionPortraitOnly";
 constexpr const wchar_t* VERSION_PROP = L"OfflineCompanionNativeVersion"; // set on the tray owner window so newer builds can take over older ones
 constexpr const wchar_t* TRAY_OWNER_CLASS = L"OfflineCompanionNativeTrayOwnerClass";
@@ -124,6 +125,8 @@ enum MenuCmd : UINT {
     CMD_PORTRAIT_HINTS,
     CMD_PORTRAIT_SOUND,
     CMD_PORTRAIT_PET,
+    CMD_OFFICE_SHOW,
+    CMD_OFFICE_ADDRESS,
     CMD_PORTRAIT_SIZE = 1100,
     CMD_SKIN_SELECT_BASE = 4000,  // + index into AppState::skins.skins
     CMD_PLUGIN_TOGGLE_BASE = 6000,
@@ -205,6 +208,7 @@ struct AppState {
     NOTIFYICONDATAW nid = {};
 
     CatSettings settings;
+    OfficeBridge office;
     KeySoundPlayer keySound;
     PasswordFocus passwordFocus;
     InputEngine input;
@@ -5293,6 +5297,7 @@ bool physicsLooksSane(const CatPhysics& p) {
 // Wake the active timer only while a visible character transition is in flight.
 static bool characterAnimating(const CatPhysics& ph, const SkinSpec& skin) {
     if (!skin.isBiped()) return false;
+    if (ph.officeCue.animating()) return true;
     const auto& c = ph.characterCues;
     if (c.drink > 0 && skin.hasPartTexture("sip") && skin.hasPartTexture("cup")) return true;
     if (!skin.hasPartTexture("wavePalm")) return false;
@@ -5720,7 +5725,24 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             return 0;
 
+        case OfficeBridge::FromHost:
+            if (app && hwnd == app->hwnd && app->office.installed()) {
+                const auto sender = reinterpret_cast<HWND>(lParam);
+                if (!wParam) {
+                    if (sender) app->office.poll(hwnd, sender);
+                } else if (wParam <= OfficeCue::Focus && app->office.accepts(sender)) {
+                    app->physics.officeCue.request(static_cast<unsigned>(wParam), nowSeconds());
+                    app->forceRedraw = true;
+                    wakeFrameLoop(*app);
+                }
+            }
+            return 0;
+
         case WM_TIMER:
+            if (wParam == OfficeBridge::StartupTimer && app && hwnd == app->hwnd && app->office.installed()) {
+                if (!app->office.poll(hwnd)) officeUnavailable(*app);
+                return 0;
+            }
             if (wParam == TIMER_RENDER && app && hwnd == app->hwnd) renderIfDue(*app);
             return 0;
 
@@ -5864,6 +5886,10 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
         case WM_LBUTTONDBLCLK:
             if (app && hwnd == app->hwnd) {
+                if (app->office.installed() && !app->settings.isEditMode && !(wParam & MK_SHIFT)) {
+                    if (!app->office.request(hwnd, OfficeBridge::Toggle)) officeUnavailable(*app);
+                    return 0;
+                }
                 if (app->settings.isEditMode) {
                     RECT wr = {};
                     wr = catCanvasRect(hwnd);
@@ -6771,6 +6797,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     app.nextFrameTime = nowSeconds() + FRAME_INTERVAL;
     SetTimer(app.hwnd, TIMER_RENDER, 16, nullptr);
 
+    if (CatSettings::portraitsOnly) app.office.initialize(app.hwnd, exe);
+
     app.audioPollingEnabled.store(app.settings.autoHeadphonesOnMusic, std::memory_order_relaxed);
     app.audioThread = std::thread([&app]() {
         HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -6850,6 +6878,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         }
     }
 
+    app.office.shutdown();
     setHighResTimer(app, false);
     app.audioThreadStop.store(true, std::memory_order_relaxed);
     app.audioThreadCv.notify_all();

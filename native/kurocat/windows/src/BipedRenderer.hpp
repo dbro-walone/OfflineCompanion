@@ -412,10 +412,11 @@ class Painter {
     }
     void expression() {
         const auto& cues=ph.characterCues;
-        const float joy=std::max({pose.palm,unit(ph.greeting.value)*.48f,unit(ph.petHeadIntensity*1.9f)});
+        const float joy=std::max({ph.officeCue.smile,pose.palm,unit(ph.greeting.value)*.48f,unit(ph.petHeadIntensity*1.9f)});
         const float closure=unit(ph.effectiveEyeClosure());
         float activity=std::max(press(-1),press(1));
         if(ph.leftPawOnMouse || cues.hover[0].mouse) activity=press(1);
+        activity=std::max(activity,ph.officeCue.focus);
         const bool typing=pose.desk && activity>.75f && skin.hasPartTexture("focus");
         if(ph.passwordFieldFocused || ph.pluginPrivacyCover) {
             facePair("helmet","blink",1);
