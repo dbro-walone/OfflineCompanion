@@ -54,7 +54,37 @@ static void interruption(int fps, bool sip, bool mouse, bool tap) {
     assert(first>=0 && first<=(sip && !mouse?.15f:.25f));
 }
 
+static void mousePosture(bool desk) {
+    Input q;
+    q.grounded=true;
+    q.desk=desk;
+    q.width=1.04f;
+    q.headScale=1.12f;
+    q.shift=-10;
+    q.lean=-.075f;
+    auto& h=q.hover[0];
+    for(int i=0;i<24;i++) {
+        h.step(1.f/60,true,true,80,258);
+        if(i==0) assert(mouseLean(q)>0 && mouseLean(q)<.05f);
+    }
+    const auto a=solve(q).limb[0];
+    q.tablet=true;
+    const auto unassisted=solve(q).limb[0];
+    assert(withinRadius(a.hand,{80,258},.01f));
+    assert(withinRadius(a.hand,unassisted.hand,.01f));
+    const float span=lengthOf(a.shoulder,a.hand);
+    assert(span<(desk ? 65.f : 98.f));
+    assert(span+(desk ? 5 : 15)<lengthOf(unassisted.shoulder,unassisted.hand));
+    q.tablet=false;
+    h.step(1.f/60,true,false,165,269);
+    assert(mouseLean(q)>.9f && mouseLean(q)<1);
+    for(int i=0;i<28;i++) h.step(1.f/60,true,false,165,269);
+    assert(mouseLean(q)==0 && withinRadius(solve(q).limb[0].hand,{165,269},.01f));
+}
+
 int main() {
+    for(bool desk:{false,true}) mousePosture(desk);
+    puts("PASS: shorter seated and standing mouse reach with unchanged contact points");
     for(int fps:{30,60,120,144}) for(bool sip:{false,true}) {
         interruption(fps,sip,false,false);
         interruption(fps,sip,false,true);

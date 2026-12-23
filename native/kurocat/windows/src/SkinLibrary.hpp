@@ -106,6 +106,10 @@ struct SkinLibrary {
     bool importFile(const std::wstring& path, std::string& idOut, std::string& error) {
         std::string bytes;
         if (!readFile(path, bytes, error)) return false;
+        return importBytes(bytes, idOut, error);
+    }
+
+    bool importBytes(const std::string& bytes, std::string& idOut, std::string& error) {
         SkinSpec spec;
         if (!SkinSpec::parse(bytes, spec, error)) return false;
         if (!ensureDir()) { error = kuro_i18n::tr("无法创建皮肤文件夹 ", "Couldn't create the skins folder ", "Не удалось создать папку скинов ") + wideToUtf8(dir()); return false; }
@@ -123,6 +127,35 @@ struct SkinLibrary {
         }
         idOut = spec.id;
         reload();
+        return true;
+    }
+
+    // Optional local distribution. Never scan the executable directory for
+    // skins or plugins. Only these two data files may participate in setup.
+    bool installBundle(const std::wstring& folder, std::string& selected) {
+        std::string bytes, error, imported;
+        auto readPack = [&](const wchar_t* name) {
+            const auto path = folder + L"\\" + name;
+            const DWORD attrs = GetFileAttributesW(path.c_str());
+            return attrs != INVALID_FILE_ATTRIBUTES &&
+                   !(attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
+                   readFile(path, bytes, error);
+        };
+        if (folder.empty() || !readPack(L"Default.kurocat")) return false;
+        const std::string id = SkinSpec::contentId(bytes);
+        // Keep this separate from the selected skin and from the skin itself.
+        // Switching, renaming or deleting it must not reset the next launch.
+        const auto marker = dir() + L"\\bundle-" + utf8ToWide(id) + L".applied";
+        if (GetFileAttributesW(marker.c_str()) != INVALID_FILE_ATTRIBUTES) return false;
+        if (!find(id) && !importBytes(bytes, imported, error)) return false;
+        if (readPack(L"Companion.kurocat") && !find(SkinSpec::contentId(bytes)))
+            importBytes(bytes, imported, error); // optional, never becomes the default
+        if (!find(id)) return false;
+        HANDLE once = CreateFileW(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (once == INVALID_HANDLE_VALUE) return false;
+        CloseHandle(once);
+        selected = id;
         return true;
     }
 

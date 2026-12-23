@@ -16,6 +16,7 @@ inline Pose poseFor(const CatPhysics& ph, const SkinSpec& skin) {
         (!canDrink || !q.strawOnFace);
     q.wavePhase=ph.characterCues.wavePhase;
     q.release=ph.characterCues.release;
+    q.tablet=ph.isTabletActive;
     for(int k=0;k<2;k++) {
         q.stroke[k]=ph.characterCues.stroke[k];
         q.hover[k]=ph.characterCues.hover[k];
@@ -91,10 +92,12 @@ class Painter {
         poly(c,{{x,y-r},{x+r*.25f,y-r*.25f},{x+r,y},{x+r*.25f,y+r*.25f},
                 {x,y+r},{x-r*.25f,y+r*.25f},{x-r,y},{x-r*.25f,y-r*.25f}});
     }
-    bool layer(const char* key,float w,float h,float alpha=1) {
+    // Cropped passes stay in the original local coordinate system. This
+    // lets a hem pass behind the near rim of a shoe or a knitted wristband.
+    bool layer(const char* key,float w,float h,float alpha=1,float top=0,float bottom=1) {
         if(auto* tex=skin.partTexture(key)) {
             if(auto* bitmap=decode(*tex)) {
-                if(alpha>=.999f) g.DrawImage(bitmap,-w/2,-h/2,w,h);
+                if(alpha>=.999f && top==0 && bottom==1) g.DrawImage(bitmap,-w/2,-h/2,w,h);
                 else if(alpha>.001f) {
                     // Fade decoded layers directly, without allocating a per-frame bitmap.
                     Gdiplus::ColorMatrix cm={};
@@ -102,8 +105,10 @@ class Painter {
                     cm.m[3][3]=alpha;
                     Gdiplus::ImageAttributes attrs;
                     attrs.SetColorMatrix(&cm,Gdiplus::ColorMatrixFlagsDefault,Gdiplus::ColorAdjustTypeBitmap);
-                    g.DrawImage(bitmap,Gdiplus::RectF(-w/2,-h/2,w,h),0.f,0.f,
-                                float(bitmap->GetWidth()),float(bitmap->GetHeight()),Gdiplus::UnitPixel,&attrs);
+                    const float pixels=float(bitmap->GetHeight());
+                    g.DrawImage(bitmap,Gdiplus::RectF(-w/2,(top-.5f)*h,w,(bottom-top)*h),
+                                0.f,top*pixels,float(bitmap->GetWidth()),(bottom-top)*pixels,
+                                Gdiplus::UnitPixel,&attrs);
                 }
                 return true;
             }
@@ -123,7 +128,43 @@ class Painter {
         line(ink,size+5,a,b);
         line(clothColor,size,a,b);
     }
+    bool fitted() const {
+        return !ninja && skin.hasPartTexture("wavePalm") && skin.hasPartTexture("glove") &&
+            skin.hasPartTexture("press") && skin.hasPartTexture("forearm");
+    }
+    void shodLeg(const Limb& a,int s) {
+        // Keep the sole planted. The opening is over the heel, not over
+        // the center of the shoe. Rotate it together with the boot.
+        const float angle=ph.scruffDrag.value*26-11+ph.lieIntensity.value*10;
+        const float c=std::cos(angle*.017453293f),sn=std::sin(angle*.017453293f);
+        const V center={a.foot.x+6*s,a.foot.y};
+        const V ankle={center.x+s*(-9*c+6*sn),center.y-9*sn-6*c};
+        auto shoe=[&](float top) {
+            const auto st=g.Save();
+            g.TranslateTransform(center.x,center.y);
+            g.ScaleTransform(float(s),1);
+            g.RotateTransform(angle);
+            layer("boot",39,29,1,top,1);
+            g.Restore(st);
+        };
+        shoe(0);
+        const auto st=g.Save();
+        g.TranslateTransform(ankle.x,ankle.y);
+        g.RotateTransform(std::atan2(a.hip.x-ankle.x,ankle.y-a.hip.y)*57.29578f);
+        g.ScaleTransform(float(s),1);
+        // Use a single continuous trouser texture with the gathered hem
+        // tucked under the shoe tongue. Avoid duplicating the pocket.
+        const float len=std::hypot(a.hip.x-ankle.x,a.hip.y-ankle.y)+11;
+        g.TranslateTransform(0,3-len/2);
+        layer("trouser",24,len);
+        g.Restore(st);
+        shoe(.34f);
+    }
     void leg(const Limb& a,int s) {
+        if(fitted() && skin.hasPartTexture("trouser") && skin.hasPartTexture("boot")) {
+            shodLeg(a,s);
+            return;
+        }
         link(a.hip,a.knee,22,ninja?shadow:cloth,"trouser",s<0);
         link(a.knee,a.foot,19,ninja?cloth:0xacc7da,"trouser",s<0);
         const auto st=g.Save();
@@ -142,7 +183,47 @@ class Painter {
         if(ninja || ph.holdsGamepad() || !skin.hasPartTexture("press")) return 0;
         return pose.press[s<0 ? 0 : 1];
     }
+    float turnHand(int s,float pivot) const {
+        return s*((fitted()?34.f:22.f)*(1-press(s))+97*pivot);
+    }
+    // The sleeve follows the base of the hand. A finger can stay on the
+    // current key while the palm turns, without exposing the cut wrist.
+    V wrist(const Limb& a,int s) const {
+        const float hold=s<0 ? smooth(pose.sip*4)*pose.gripFade : 0;
+        if(pose.desk) {
+            const float lift=s<0 ? pose.lift : 0;
+            const float pivot=smooth(lift/.37f);
+            const float angle=turnHand(s,pivot)*.017453293f;
+            const float rise=11.5f-5.5f*pivot;
+            const float palm=deskPalmAngle(pose);
+            const V down={a.cuff.x+rise*std::sin(angle),a.cuff.y-rise*std::cos(angle)};
+            const V up={a.cuff.x-6*std::sin(palm),a.cuff.y+6*std::cos(palm)};
+            return mix(mix(down,up,smooth((lift-.23f)/.23f)),{pose.cup.x-32,pose.cup.y+4},hold);
+        }
+        const float open=s<0 ? smooth((pose.palm-.28f)/.44f) : 0;
+        const float angle=pose.wrist*open;
+        const float height=11.5f+7*press(s);
+        const V down={a.hand.x+s*3.1f*press(s),a.hand.y-height};
+        const V up={a.hand.x-7*std::sin(angle),a.hand.y+7*std::cos(angle)};
+        return mix(mix(down,up,open),{pose.cup.x-25,pose.cup.y+4},hold);
+    }
+    void fittedSleeve(const Limb& a,int s) {
+        const V end=wrist(a,s);
+        const float d=std::hypot(end.x-a.elbow.x,end.y-a.elbow.y);
+        const float size=pose.desk?30.f:17.f+2.5f*press(s);
+        link(a.shoulder,mix(a.shoulder,a.elbow,.91f),size,cloth,"upperArm",s<0);
+        const auto st=g.Save();
+        g.TranslateTransform(end.x,end.y);
+        g.RotateTransform(std::atan2(a.elbow.x-end.x,end.y-a.elbow.y)*57.29578f);
+        if(s<0) g.ScaleTransform(-1,1);
+        const float len=std::max(1.58f*size,(d+.53f*size)/.80f);
+        const float edge=(d+.53f*size)/len;
+        g.TranslateTransform(0,(.5f-edge)*len);
+        layer("forearm",size+1,len,1,0,edge-.005f);
+        g.Restore(st);
+    }
     void sleeve(const Limb& a,int s) {
+        if(fitted()) { fittedSleeve(a,s); return; }
         if(pose.desk) {
             // Overlap the rounded UV ends through the bend without moving the wrist.
             const float overlap=7.f/std::max(25.f,std::hypot(a.cuff.x-a.elbow.x,a.cuff.y-a.elbow.y));
@@ -167,10 +248,11 @@ class Painter {
         g.TranslateTransform(a.cuff.x,a.cuff.y);
         if(open<.999f) {
             auto relaxed=g.Save();
-            g.RotateTransform(s*(22.f*(1-press(s))+97*pivot));
+            g.RotateTransform(turnHand(s,pivot));
             g.ScaleTransform(float(s)*(1-.22f*pivot),1);
             g.TranslateTransform(0.f,3.8f+4.f*pivot);
             layer("press",37,35,unit(2*(1-open))*(1-hold));
+            if(fitted()) layer("glove",33,40,unit(2*(1-open))*(1-hold),0,.27f);
             g.Restore(relaxed);
         }
         if(open>.001f) {
@@ -222,6 +304,7 @@ class Painter {
             // Index fingertip rather than the palm center meets the physical key.
             g.TranslateTransform(3.1f,-11*typing);
             layer("press",25,25,typing*(1-hold));
+            if(fitted()) layer("glove",21,26,typing*(1-hold),0,.27f);
         }
         g.Restore(st);
     }

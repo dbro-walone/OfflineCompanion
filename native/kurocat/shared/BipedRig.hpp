@@ -22,6 +22,7 @@ struct Input {
     HandHover hover[2]{};
     bool desk=false;
     DeskRelease release{};
+    bool tablet=false;
 };
 struct Limb { V shoulder, elbow, hand, hip, knee, foot, cuff; };
 struct Pose {
@@ -44,6 +45,14 @@ inline V joint(V a,V b,float segment,float side) {
     const float f=side*bow/std::max(12.f,d);
     return {(a.x+b.x)*.5f+dy*f,(a.y+b.y)*.5f-dx*f};
 }
+inline float mouseLean(const Input& q) {
+    const auto& h=q.hover[0];
+    if(q.tablet || !h.valid) return 0;
+    // Follow the moving hand through a key/mouse handoff. A key at the far
+    // edge of the keyboard must not pull the body towards the mouse.
+    return smooth(std::min(h.amount,h.mouseBlend))*
+        (1-smooth(q.drag))*(1-smooth(q.sleep))*(1-unit(q.cover));
+}
 // Desk characters sit just behind the native input deck. Targets are still
 // fingertip locations on that deck. The arm ends at a separate wrist pivot.
 inline void solveDesk(const Input& q, Pose& p, float d,float z,float reach,float follow,
@@ -51,8 +60,9 @@ inline void solveDesk(const Input& q, Pose& p, float d,float z,float reach,float
     p.desk=true;
     const float cover=unit(q.cover);
     p.lift=raise*(1-.25f*unit(q.weight[0]));
-    const float x=184+q.shift+std::clamp(.16f*follow,-10.f,10.f)+22*d*q.swing-3*p.sip;
-    const float y=208+floatY-2*p.lift+3*reach+7*z-7*d;
+    const float mouse=mouseLean(q);
+    const float x=184+q.shift+std::clamp(.16f*follow,-10.f,10.f)+22*d*q.swing-3*p.sip-7*mouse;
+    const float y=208+floatY-2*p.lift+3*reach+7*z-7*d+4*mouse;
     p.chest={x,y};
     p.roll=.78f*q.lean+.36f*d*q.swing+.12f*z-.035f*p.lift-.028f*p.sip;
     p.radius=81*q.headScale;
@@ -76,6 +86,7 @@ inline void solveDesk(const Input& q, Pose& p, float d,float z,float reach,float
                     y-17+s*30*p.roll-5*lift};
         a.shoulder.x+=w*std::clamp(.14f*(q.contact[k].x-a.shoulder.x),-9.f,9.f);
         a.shoulder.y+=4*w;
+        if(!k) a.shoulder.y+=4*mouse;
         // Pivot the wrist around the elbow on the way up. Interpolating the
         // two endpoints separately collapses the forearm mid-wave.
         V elbow={x+s*(88+11*lift),y+13-23*lift+s*p.roll*18};
@@ -86,7 +97,10 @@ inline void solveDesk(const Input& q, Pose& p, float d,float z,float reach,float
         elbow.x-=5*sweep;
         const float arc=.18f-lift*(2.02f-.16f*beat);
         const float radius=39-6*sweep;
+        const float settle=k ? 1.f : (1-smooth(lift/.34f))*(1-sip);
         V cuff={elbow.x-s*radius*std::cos(arc),elbow.y+radius*std::sin(arc)};
+        elbow.x-=4*s*settle;
+        elbow.y-=6*settle;
         if(!k) {
             const float path=4*sip*(1-sip);
             elbow.x-=18*sip+7*path;
@@ -122,6 +136,12 @@ inline void solveDesk(const Input& q, Pose& p, float d,float z,float reach,float
         const V bent={a.shoulder.x+.5f*dx+s*bow*std::cos(turn),
                       a.shoulder.y+.5f*dy+bow*std::sin(turn)};
         a.elbow=mix(elbow,bent,w);
+        // The forearm points towards the viewer when resting on a mouse.
+        // Keep the elbow close to the ribcage, leaving the fingertip fixed.
+        if(!k && mouse>0) {
+            const V tucked={a.shoulder.x+.5f*dx-16,a.shoulder.y+.5f*dy-9.5f};
+            a.elbow=mix(a.elbow,tucked,mouse);
+        }
         a.elbow=mix(a.elbow,{x+62*s,p.head.y+48},cover);
     }
 }
@@ -165,12 +185,13 @@ inline Pose basePose(Input q) {
     // most of the work so alternating taps don't bounce the entire torso.
     const float balance=grounded ? std::clamp(.13f*follow,-10.f,10.f) :
         std::clamp(.46f*follow,-33.f,33.f);
-    const float x=184+q.shift+q.swing*28*d+balance-2.6f*raise-3*p.sip;
-    const float y=grounded ? 155+floatY+z*25-d*7+smooth(reach)*4-2*raise :
+    const float mouse=grounded ? mouseLean(q) : 0;
+    const float x=184+q.shift+q.swing*28*d+balance-2.6f*raise-3*p.sip-24*mouse;
+    const float y=grounded ? 155+floatY+z*25-d*7+smooth(reach)*4-2*raise+11*mouse :
         (n?177.f:165.f)+floatY+z*(n?9:21)-d*21+reach*(n?16:23);
     p.chest={x,y};
     p.roll=q.lean+q.swing*d*.42f+(n?0:.31f)*z+q.dizzy*.14f*std::sin(8*q.time)
-        -.026f*raise-.032f*p.sip;
+        -.026f*raise-.032f*p.sip-.14f*mouse;
     p.head={x+p.roll*40+q.yaw*8+(n?0:24)*z,
             y-(n?60:63)+q.nod*.76f+q.pitch*5+z*(n?5:28)};
     p.angle=q.tilt+p.roll*.52f+z*(n?-.06f:.53f);
@@ -198,8 +219,8 @@ inline Pose basePose(Input q) {
         a.foot=mix({x+s*(n?51.f:38.f)*q.width,y+(n?48.f:55.f)+s*floatY*.65f-reach*(n?16:23)},
                    {x+s*(20+kick*9)+q.swing*18,y+73+kick*5},d);
         if(grounded) {
-            a.knee=mix(a.knee,{184+.56f*(x-184)+s*22,y+43-4*reach},1-d);
-            a.foot=mix(a.foot,{184+s*23,219},1-d);
+            a.knee=mix(a.knee,{184+.56f*(x-184)+s*22,y+43-4*reach-9*mouse},1-d);
+            a.foot=mix(a.foot,{184+s*23-23*mouse,219},1-d);
         }
         a.foot=mix(a.foot,{x+s*(n?10.f:42.f),223-s*3},z);
         a.shoulder={x+s*(n?26.f:32.f)*q.width*q.shoulders,y-9+p.roll*s*22};
@@ -214,6 +235,10 @@ inline Pose basePose(Input q) {
                 const float w=unit(q.weight[k]);
                 a.shoulder.x+=std::clamp((q.contact[k].x-a.shoulder.x)*.10f,-5.f,5.f)*w*free;
                 a.shoulder.y+=3.f*w*free;
+                if(!k) {
+                    a.shoulder.x+=5*mouse;
+                    a.shoulder.y+=7*mouse;
+                }
                 rest={x+s*40,y+31+std::sin(q.time*2+s)*1.5f};
                 if(!k) {
                     // Outward rather than through the chest on the way up.
@@ -253,14 +278,21 @@ inline Pose basePose(Input q) {
             // Keep elbows under the shoulders when waving through the horizontal.
             // The normal IK bend can otherwise flip above the eyes on a short reach.
             V relaxed=mix(a.shoulder,a.hand,.52f);
-            relaxed.x+=s*9;
-            relaxed.y+=4+z*8;
+            relaxed.x+=s*10;
+            relaxed.y+=15*z-3;
             if(!k) {
                 relaxed=mix(relaxed,{x-62+beat*2,y-3},raise);
                 relaxed.x-=6*p.sip;
                 relaxed.y+=8*p.sip;
             }
             a.elbow=mix(relaxed,a.elbow,unit(blend*(1-z)*(1-d)+q.cover));
+            if(!k && mouse>0) {
+                const V wrist={a.hand.x-3.1f,a.hand.y-18.5f};
+                V bent=mix(a.shoulder,wrist,.5f);
+                bent.x-=9;
+                bent.y-=5;
+                a.elbow=mix(a.elbow,bent,mouse);
+            }
         }
     }
     return p;

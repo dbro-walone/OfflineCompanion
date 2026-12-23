@@ -88,7 +88,7 @@ __CRT_UUID_DECL(IAudioMeterInformation, 0xc02216f6, 0x8c67, 0x4b5b,
 
 namespace {
 
-constexpr const wchar_t* APP_VERSION = L"1.9.2";
+constexpr const wchar_t* APP_VERSION = L"1.9.3";
 constexpr const wchar_t* VERSION_PROP = L"OfflineCompanionNativeVersion"; // set on the tray owner window so newer builds can take over older ones
 constexpr const wchar_t* TRAY_OWNER_CLASS = L"OfflineCompanionNativeTrayOwnerClass";
 constexpr const wchar_t* OVERLAY_CLASS = L"OfflineCompanionNativeOverlayWindowClass";
@@ -343,11 +343,16 @@ HICON createCatTrayIcon();
 
 // MARK: - Windows Auto-Start (HKCU\Software\Microsoft\Windows\CurrentVersion\Run)
 
-std::wstring getCurrentExeQuotedPath() {
+std::wstring getCurrentExePath() {
     wchar_t buf[MAX_PATH * 2] = {};
-    DWORD len = GetModuleFileNameW(nullptr, buf, (DWORD)(sizeof(buf) / sizeof(buf[0]) - 1));
-    if (len == 0) return L"";
-    return L"\"" + std::wstring(buf, len) + L"\"";
+    DWORD len = GetModuleFileNameW(nullptr, buf, _countof(buf));
+    if (!len || len >= _countof(buf)) return {};
+    return std::wstring(buf, len);
+}
+
+std::wstring getCurrentExeQuotedPath() {
+    const auto exe = getCurrentExePath();
+    return exe.empty() ? L"" : L"\"" + exe + L"\"";
 }
 
 bool isAutoStartEnabled() {
@@ -1433,6 +1438,14 @@ const SkinSpec& activeSkin(const AppState& app) {
     if (!app.settings.customSkin.empty())
         if (const SkinSpec* s = app.skins.find(app.settings.customSkin)) return *s;
     return builtInSkin(app.settings.coatTheme);
+}
+
+static bool activateBundledSkin(SkinLibrary& skins, CatSettings& settings, const std::wstring& exe) {
+    const auto sep = exe.find_last_of(L"\\/");
+    if (sep == std::wstring::npos || !skins.installBundle(exe.substr(0, sep), settings.customSkin))
+        return false;
+    settings.overrideSkinIris = false;
+    return true;
 }
 
 void syncSkinSwapNow(AppState& app) {
@@ -6455,9 +6468,9 @@ static LONG WINAPI kuroCrashFilter(EXCEPTION_POINTERS* ep) {
             char line[384] = {};
             int len = std::snprintf(
                 line, sizeof(line),
-                "%04u-%02u-%02u %02u:%02u:%02u.%03u v1.9.2 code=0x%08lX addr=0x%016llX mod=%s rva=0x%llX\r\n",
+                "%04u-%02u-%02u %02u:%02u:%02u.%03u v%ls code=0x%08lX addr=0x%016llX mod=%s rva=0x%llX\r\n",
                 st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
-                static_cast<unsigned long>(code), static_cast<unsigned long long>(addrVal),
+                APP_VERSION, static_cast<unsigned long>(code), static_cast<unsigned long long>(addrVal),
                 modUtf8, static_cast<unsigned long long>(rva));
             if (len > 0) {
                 DWORD written = 0;
@@ -6552,6 +6565,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 
     companion::portrait = companion::cropPortrait(SkinLibrary::baseDir()+L"\\portrait.png");
 
+    if (activateBundledSkin(app.skins, app.settings, getCurrentExePath()))
+        app.settings.saveToRegistry();
     app.physics.skinSwap.seed(activeSkin(app), static_cast<int>(app.settings.eyeTheme), app.settings.overrideSkinIris);
 
     // Refresh auto-start exe path if user enabled auto-start and moved OfflineCompanionNative.exe

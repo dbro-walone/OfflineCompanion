@@ -49,6 +49,54 @@ static void importTest() {
     puts("PASS: installed two character packs, reloaded and removed independently");
 }
 
+static void bundleTest() {
+    // Isolate all files, including the first-launch marker. No registry writes.
+    wchar_t root[MAX_PATH]{};
+    assert(GetFullPathNameW(L"test-data",MAX_PATH,root,nullptr));
+    const auto folder=std::wstring(root)+L"\\角色 "+std::to_wstring(GetTickCount64());
+    assert(CreateDirectoryW(folder.c_str(),nullptr));
+    const auto exe=folder+L"\\OfflineCompanionNative.exe";
+    const auto primary=folder+L"\\Default.kurocat";
+    const auto extra=folder+L"\\Companion.kurocat";
+    const auto dawn=L"..\\native\\Roles\\Dawn.kurocat";
+    const auto mint=L"..\\native\\Roles\\Mint.kurocat";
+    SkinLibrary::customDir()=folder+L"\\installed";
+    SkinLibrary skins;
+    CatSettings settings;
+    selectCharacter(settings,CatCoatTheme::Portrait);
+    settings.overrideSkinIris=true;
+    auto launch=[&] {
+        skins.reload();
+        return activateBundledSkin(skins,settings,exe);
+    };
+    assert(CopyFileW(mint,extra.c_str(),TRUE));
+    assert(!launch() && skins.skins.empty());
+    assert(CopyFileW(L"sample.png",primary.c_str(),TRUE));
+    assert(!launch() && skins.skins.empty());
+    assert(settings.customSkin.empty() && settings.overrideSkinIris);
+    assert(CopyFileW(dawn,primary.c_str(),FALSE));
+    assert(launch() && !settings.overrideSkinIris && skins.skins.size()==2);
+    const std::string id=settings.customSkin;
+    assert(skins.find(id) && skins.find(id)->renderStyle==SkinRenderStyle::Pilot);
+    const auto other=skins.skins[skins.skins[0].id==id?1:0].id;
+    assert(skins.find(other)->renderStyle==SkinRenderStyle::Ninja);
+    settings.customSkin=other;
+    assert(!launch() && settings.customSkin==other && skins.skins.size()==2);
+    selectCharacter(settings,CatCoatTheme::Beagle);
+    assert(!launch() && settings.customSkin.empty() && settings.coatTheme==CatCoatTheme::Beagle);
+    assert(skins.remove(id));
+    assert(!launch() && !skins.find(id));
+
+    // A different default can already have been imported by hand. Select it
+    // once without duplication, even if the optional companion is invalid.
+    assert(CopyFileW(mint,primary.c_str(),FALSE));
+    assert(CopyFileW(L"sample.png",extra.c_str(),FALSE));
+    assert(launch() && settings.customSkin==other && skins.skins.size()==1);
+    assert(!launch());
+    SkinLibrary::customDir().clear();
+    puts("PASS: bundled startup selection, saved switches, deletion, duplicates and bad or missing packs");
+}
+
 // Use a synthetic fixture. Personal character packs never enter the CI workspace.
 static void expressiveTest() {
     std::string png,error;
@@ -97,7 +145,7 @@ static void expressiveTest() {
                   "smile","blink","focus","press","turn","purse","grip"})
         assert(!skin.partTexture(key)->premulRGBA.empty());
     // A complete set of sleeves alone must not opt older packs into the desk pose.
-    for(auto key:{"upperArm","forearm"}) {
+    for(auto key:{"upperArm","forearm","trouser","boot"}) {
         auto& t=skin.partTextures[key];
         t.key=key;
         t.png.assign(png.begin(),png.end());
@@ -125,8 +173,13 @@ static void expressiveTest() {
         assert(frame.GetPixel(int(p.head.x),int(p.head.y),&head)==Ok && head.GetA()>0);
         skin.partTextureOptions.deskPose=false;
         assert(!biped::poseFor(rig,skin).desk);
+        {
+            Graphics graphics(&frame);
+            graphics.Clear(Color(0,0,0,0));
+            CatRenderer::draw(graphics,rig,settings,skin);
+        }
     }
-    for(auto key:{"upperArm","forearm"})
+    for(auto key:{"upperArm","forearm","trouser","boot"})
         assert(!skin.partTexture(key)->premulRGBA.empty());
     // Interrupt a held cup or a raised palm with the far key. Exercise
     // the same event handler, hit poses and GDI+ layers as the window.
@@ -201,6 +254,7 @@ static void renderTests() {
     assert(companion::portrait && companion::portrait->GetWidth()==256);
 
     importTest();
+    bundleTest();
     expressiveTest();
     std::set<unsigned long long> hashes;
     Bitmap sheet(4*360,3*320,PixelFormat32bppPARGB);

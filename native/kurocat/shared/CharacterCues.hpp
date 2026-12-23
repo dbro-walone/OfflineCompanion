@@ -11,6 +11,7 @@ struct HandHover {
     bool mouse=false, valid=false;
     bool beganOnMouse=false;
     float clearance=0, clearanceSpeed=0;
+    float mouseBlend=0;
 
     void step(float dt,bool down,bool onMouse,float targetX,float targetY,bool otherTyping=false) {
         if(down) {
@@ -25,6 +26,11 @@ struct HandHover {
             if(wait<=0) amount=std::max(0.f,amount-dt/.26f);
             if(amount==0) { *this={}; return; }
         } else return;
+
+        // Move the shoulder gradually even when a held key hands off to
+        // the mouse in one tick. Input contacts keep their original timing.
+        const float targetMouse=mouse ? 1.f : 0.f;
+        mouseBlend+=std::clamp(targetMouse-mouseBlend,-dt/.18f,dt/.18f);
 
         // Close keys are traversed quickly. Long reaches use a slower spring
         // so changing between the board and the mouse doesn't fling an arm.
