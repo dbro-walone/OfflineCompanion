@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
-using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -63,7 +61,6 @@ namespace Wangzai.Office
 
         private readonly string file;
         private readonly Action<JObject> post;
-        private readonly HttpClient client;
         private Settings current = new Settings();
         private Pending chat, test;
         private volatile bool closed;
@@ -86,10 +83,6 @@ namespace Wangzai.Office
             this.post = post;
             this.file = file ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Wangzai", "Office", "model.dat");
-            client = new HttpClient(new HttpClientHandler {
-                AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false,
-                AutomaticDecompression = DecompressionMethods.Deflate | DecompressionMethods.GZip
-            }) { Timeout = Timeout.InfiniteTimeSpan };
             if (!File.Exists(this.file)) return;
             try
             {
@@ -180,14 +173,14 @@ namespace Wangzai.Office
         {
             var job = new Pending { Id = id };
             bool probe = id == null;
-            Task.Run(async () => {
+            Task.Run(() => {
                 string error = null;
                 try
                 {
                     job.Cancel.CancelAfter(TimeSpan.FromSeconds(probe ? 45 : 240));
-                    await Complete(config, messages, part => {
+                    Complete(config, messages, part => {
                         if (!probe && !job.Stopped) Emit(new { type = "ai.delta", id, text = part });
-                    }, job.Cancel.Token).ConfigureAwait(false);
+                    }, job.Cancel.Token);
                 }
                 catch (Exception ex)
                 {
@@ -213,53 +206,50 @@ namespace Wangzai.Office
             return "模型请求失败，请检查服务。";
         }
 
-        private async Task Complete(Settings config, JArray messages, Action<string> delta, CancellationToken token)
+        // This runs on a dedicated worker. Use the Framework response stream
+        // directly so an HTTP content wrapper cannot buffer a live SSE response.
+        private static void Complete(Settings config, JArray messages, Action<string> delta, CancellationToken token)
         {
-            using (var request = new HttpRequestMessage(HttpMethod.Post, config.Endpoint()))
+            var request = WebRequest.CreateHttp(config.Endpoint());
+            request.Method = "POST";
+            request.AllowAutoRedirect = false;
+            request.AllowReadStreamBuffering = false;
+            request.AllowWriteStreamBuffering = false;
+            request.UseDefaultCredentials = false;
+            request.ServicePoint.Expect100Continue = false;
+            request.ContentType = "application/json; charset=utf-8";
+            request.Accept = config.Stream ? "text/event-stream, application/json" : "application/json";
+            request.ReadWriteTimeout = request.Timeout = 245000;
+            if (config.Key.Length != 0) request.Headers[HttpRequestHeader.Authorization] = "Bearer " + config.Key;
+            var body = new JObject { ["model"] = config.Model, ["messages"] = messages, ["stream"] = config.Stream };
+            byte[] payload = Encoding.UTF8.GetBytes(body.ToString(Formatting.None));
+            request.ContentLength = payload.Length;
+            using (token.Register(request.Abort))
             {
-                if (config.Key.Length != 0)
-                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.Key);
-                var json = new JObject { ["model"] = config.Model, ["messages"] = messages, ["stream"] = config.Stream };
-                request.Content = new StringContent(json.ToString(Formatting.None), Encoding.UTF8, "application/json");
-                request.Headers.Accept.ParseAdd(config.Stream ? "text/event-stream, application/json" : "application/json");
-                using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
-                using (token.Register(response.Dispose))
+                token.ThrowIfCancellationRequested();
+                using (var output = request.GetRequestStream()) output.Write(payload, 0, payload.Length);
+                HttpWebResponse response;
+                try { response = (HttpWebResponse)request.GetResponse(); }
+                catch (WebException ex) when (ex.Response is HttpWebResponse)
                 {
-                    if (!response.IsSuccessStatusCode)
-                    {
-                        int code = (int)response.StatusCode;
-                        throw new Notice("HTTP " + code + " · " + Failure(code));
-                    }
-                    using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    response = (HttpWebResponse)ex.Response;
+                }
+                using (response)
+                {
+                    int code = (int)response.StatusCode;
+                    if (code < 200 || code >= 300) throw new Notice("HTTP " + code + " · " + Failure(code));
+                    using (var stream = response.GetResponseStream())
+                    using (var reader = new StreamReader(stream, Encoding.UTF8, true, 4096))
                     {
                         var parser = new Reply(delta);
-                        // Read available bytes immediately. A Framework StreamReader may wait to
-                        // fill a character buffer while an SSE server is waiting for the next token.
-                        // LF cannot occur inside a UTF-8 codepoint. Decode only complete lines.
-                        var bytes = new byte[8192];
-                        using (var line = new MemoryStream())
+                        int total = 0;
+                        string line;
+                        while ((line = reader.ReadLine()) != null)
                         {
-                            int total = 0;
-                            while (true)
-                            {
-                                int n = await stream.ReadAsync(bytes, 0, bytes.Length, token).ConfigureAwait(false);
-                                token.ThrowIfCancellationRequested();
-                                if (n == 0) break;
-                                total += n;
-                                if (total > 16 * 1024 * 1024) throw new Notice("模型回复过长，请缩小提问范围。");
-                                int start = 0;
-                                for (int i = 0; i < n; i++)
-                                {
-                                    if (bytes[i] != 10) continue;
-                                    line.Write(bytes, start, i - start);
-                                    string value = Encoding.UTF8.GetString(line.GetBuffer(), 0, (int)line.Length);
-                                    if (parser.Line(value.TrimEnd('\r').TrimStart('\uFEFF'))) return;
-                                    line.SetLength(0);
-                                    start = i + 1;
-                                }
-                                line.Write(bytes, start, n - start);
-                            }
-                            if (line.Length != 0 && parser.Line(Encoding.UTF8.GetString(line.ToArray()).TrimEnd('\r').TrimStart('\uFEFF'))) return;
+                            token.ThrowIfCancellationRequested();
+                            total += line.Length + 1;
+                            if (total > 16*1024*1024) throw new Notice("模型回复过长，请缩小提问范围。");
+                            if (parser.Line(line)) return;
                         }
                         parser.End();
                     }
@@ -325,7 +315,6 @@ namespace Wangzai.Office
             closed = true;
             chat?.Stop();
             test?.Stop();
-            client.Dispose();
         }
     }
 }
