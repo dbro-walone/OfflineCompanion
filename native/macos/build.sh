@@ -43,4 +43,11 @@ if [ "$model_status" -ne 0 ]; then exit "$model_status"; fi
 # Archive the complete, unmodified signed bundle. The fixture and personal
 # role files are never part of the public archive or the signed application.
 ditto -c -k --norsrc --keepParent "$app" dist/Wangzai-app.zip
+# Test what Finder will unpack, including the launcher's executable bit.
+mkdir -p "$work/check"
+ditto -x -k dist/Wangzai-app.zip "$work/check"
+unpacked="$work/check/Wangzai.app"
+test -x "$unpacked/Contents/MacOS/Wangzai"
+cmp "$bin" "$unpacked/Contents/MacOS/Wangzai"
+codesign --verify --strict --all-architectures --verbose=2 "$unpacked"
 shasum -a 256 dist/Wangzai-app.zip
