@@ -15,6 +15,9 @@ cp native/kurocat/LICENSE "$res/LICENSE-KuroCat.txt"
 plutil -lint "$app/Contents/Info.plist"
 # Build the quick-office mark and a non-personalized, disposable fixture for tests.
 python3 "$src/fixtures.py" "$work"
+echo "Running natively on $(uname -m)"
+xcrun clang++ -std=c++17 -O2 "$src/PetRig.cpp" "$src/RigTest.cpp" -o "$work/rigtest"
+"$work/rigtest"
 iconutil --convert icns "$work/Office.iconset" -o "$res/Office.icns"
 for arch in arm64 x86_64; do
     xcrun clang++ -isysroot "$sdk" -std=c++17 -arch "$arch" -mmacosx-version-min=13.0 -O2 \

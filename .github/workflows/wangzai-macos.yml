@@ -16,7 +16,12 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-15
+    name: Native smoke (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -26,7 +31,7 @@ jobs:
         run: bash native/macos/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Wangzai-macOS-Universal
+          name: Wangzai-macOS-Universal-${{ runner.arch }}
           path: dist/Wangzai-app.zip
           if-no-files-found: error
           retention-days: 14

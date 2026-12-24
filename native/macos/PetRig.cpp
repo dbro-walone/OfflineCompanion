@@ -50,6 +50,12 @@ void wzPointer(WZRig *r,double x,double y,int down) {
     const bool changed=std::hypot(dx-r->x,dy-r->y)>.001f;
     r->x=dx;
     r->y=dy;
+    // A menu selection or an office click may release just after its cue
+    // is dispatched. Do not let that same click cancel the new gesture.
+    if(r->action && r->elapsed-r->cueTime<.18 && !(down && !r->click)) {
+        r->click=down!=0;
+        return;
+    }
     if(down && !r->click) {
         r->cues.strike(0);
         r->until[0]=0;
@@ -64,6 +70,7 @@ void wzCue(WZRig *r,int code) {
     if(code<=0 || code>6)return;
     r->interrupt();
     r->cueTime=r->elapsed;
+    r->mouseUntil=0;
     r->cues.capUntil=0;
     r->action=code==5 ? 0 : code;
 }
