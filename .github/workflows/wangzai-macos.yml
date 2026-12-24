@@ -1,0 +1,32 @@
+name: Wangzai Pure (macOS Universal)
+on:
+  push:
+    branches: [rust-rewrite]
+    paths:
+      - 'native/macos/**'
+      - 'native/office/office.html'
+      - 'native/kurocat/shared/BipedRig.hpp'
+      - 'native/kurocat/shared/CharacterCues.hpp'
+      - 'native/kurocat/Sources/KeyMap.swift'
+      - '.github/workflows/wangzai-macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile both architectures and exercise AppKit, WebKit and streaming HTTP
+        run: bash native/macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wangzai-macOS-Universal
+          path: dist/Wangzai-app.zip
+          if-no-files-found: error
+          retention-days: 14
