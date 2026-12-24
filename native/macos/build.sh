@@ -28,15 +28,18 @@ for arch in arm64 x86_64; do
         -o "$work/Wangzai-$arch"
 done
 xcrun lipo -create "$work/Wangzai-arm64" "$work/Wangzai-x86_64" -output "$bin"
-xcrun lipo -verify_arch arm64 x86_64 "$bin"
+xcrun lipo "$bin" -verify_arch arm64 x86_64
 file "$bin"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict --all-architectures --verbose=2 "$app"
-python3 "$src/model-test.py" "$bin"
+# Report both integration checks even if one fails.
+model_status=0
+python3 "$src/model-test.py" "$bin" || model_status=$?
 python3 - "$bin" <<'PY'
 import subprocess,sys
 subprocess.run([sys.argv[1],"--smoke"], check=True,timeout=45)
 PY
+if [ "$model_status" -ne 0 ]; then exit "$model_status"; fi
 # Archive the complete, unmodified signed bundle. The fixture and personal
 # role files are never part of the public archive or the signed application.
 ditto -c -k --norsrc --keepParent "$app" dist/Wangzai-app.zip

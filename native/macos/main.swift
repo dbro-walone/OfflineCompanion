@@ -313,6 +313,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
 if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--model-test" {
     runModelTest(base:CommandLine.arguments[2]) { ok in exit(ok ? 0 : 1) }
+    // Keep the run loop alive even without application windows.
+    _ = Timer.scheduledTimer(withTimeInterval: 28, repeats: false) { _ in exit(1) }
     RunLoop.main.run()
     exit(1)
 }
