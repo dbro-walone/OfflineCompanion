@@ -56,6 +56,11 @@ final class PetView: NSView {
         wake()
     }
 
+    func setFocus(_ active: Bool) {
+        wzFocus(rig,active ? 1 : 0)
+        wake()
+    }
+
     func cue(_ code: Int) {
         wzCue(rig, Int32(code))
         wake()

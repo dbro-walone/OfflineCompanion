@@ -52,6 +52,8 @@ final class OfficePanel: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
     private var sending = false
     private(set) var ready = false
     var hotkeyAvailable = true
+    var focusChanged: ((Bool) -> Void)?
+    private var isFocusing = false
 
     init(anchor: @escaping () -> NSRect, motion: @escaping (Int) -> Void, testing: Bool = false) {
         self.anchor = anchor
@@ -231,6 +233,11 @@ final class OfficePanel: NSObject, WKScriptMessageHandler, WKNavigationDelegate,
         case "focus":
             let time = msg["text"] as? String ?? ""
             let paused = msg["paused"] as? Bool ?? false
+            let active = !time.isEmpty && !paused
+            if isFocusing != active {
+                isFocusing = active
+                focusChanged?(active)
+            }
             progress = time.isEmpty ? "" : (paused ? "已暂停  " : "专注  ") + time
             refreshBubble()
         case "notify":

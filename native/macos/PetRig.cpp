@@ -12,7 +12,7 @@ struct WZRig {
     double cueTime=-10, nextGreeting=12, nextBlink=3.6;
     float x=0, y=0, mx=83, my=259, smile=0, focus=0, blink=0;
     int action=0;
-    bool click=false, dragging=false;
+    bool click=false, dragging=false, focusing=false;
     void interrupt() {
         action=0;
         idle=0;
@@ -26,7 +26,9 @@ static WZArm arm(const biped::Limb& a,float p) {
 WZRig *wzCreateRig() { return new WZRig; }
 void wzDestroyRig(WZRig *rig) { delete rig; }
 void wzReset(WZRig *rig,int desk) {
+    const bool focusing=rig->focusing;
     *rig=WZRig{};
+    rig->focusing=focusing;
     auto& q=rig->q;
     q.grounded=true;
     q.desk=desk!=0;
@@ -35,6 +37,12 @@ void wzReset(WZRig *rig,int desk) {
     q.shoulders=desk ? 1.f : .92f;
     q.reach=desk ? 1.f : .94f;
     rig->pose=biped::solve(q);
+}
+void wzFocus(WZRig *r,int active) {
+    if(r->focusing==bool(active))return;
+    r->focusing=active!=0;
+    r->idle=0;
+    r->nextGreeting=12;
 }
 void wzStrike(WZRig *r,int side,double x,double y) {
     if(side<0 || side>1)return;
@@ -91,6 +99,7 @@ void wzAdvance(WZRig *r,double interval,int autonomous,int drag,WZFrame *f) {
         v+=(goal-v)*(1-std::exp(-k*dt));
         if(std::abs(v-goal)<.0003f)v=goal;
     };
+    if(r->focusing)autonomous=0;
     if(autonomous && r->idle>=r->nextGreeting) {
         r->nextGreeting=1e8;
         r->action=1;
@@ -108,7 +117,7 @@ void wzAdvance(WZRig *r,double interval,int autonomous,int drag,WZFrame *f) {
     ease(q.swing,drag?.25f*std::sin(6*t):0,10);
     ease(q.sleep,autonomous && r->idle>33 && !blocked ? 1:0,blocked?32:2.5f);
     ease(r->smile,r->action==3?1:0,9);
-    ease(r->focus,r->action==6?1:0,11);
+    ease(r->focus,(r->action==6 || (r->focusing && !r->action))?1:0,11);
     const float yaw=std::tanh(r->x*1.6f),pitch=std::tanh((r->y+.12f)*1.5f);
     ease(q.yaw,yaw,12);
     ease(q.pitch,pitch,12);
@@ -144,7 +153,7 @@ void wzAdvance(WZRig *r,double interval,int autonomous,int drag,WZFrame *f) {
     f->cap=c.capBlend;f->look=c.look;f->blink=r->blink;f->sleep=q.sleep;f->drag=q.drag;
     f->attention=std::max({r->focus,c.hover[0].mouse?0.f:p.press[0],p.press[1]});
     f->animated=blocked || r->action || c.hover[0].valid || c.hover[1].valid ||
-        q.drag>0 || q.greet>0 || r->smile>0 || r->focus>0 ||
+        q.drag>0 || q.greet>0 || r->smile>0 || (r->focus>0 && r->focus<1) ||
         c.drink>0 || c.capBlend>0 || (q.sleep>0 && q.sleep<1) ||
         std::abs(q.yaw-yaw)>.01f || t>r->nextBlink-.09;
 }

@@ -29,7 +29,16 @@ int main() {
         wzPointer(r,-3,.7,0);
         for(int i=0;i<40*hz;++i)tick();
         assert(f.sleep>.99);
+        wzFocus(r,1);
+        wzCue(r,4);
+        wzStrike(r,1,258,258);
+        wzReset(r,1-desk);
+        for(int i=0;i<40*hz;++i)tick();
+        assert(f.sleep==0 && f.attention>.99);
+        wzFocus(r,0);
+        for(int i=0;i<hz;++i)tick();
+        assert(f.sleep==0 && f.attention<.01);
         wzDestroyRig(r);
     }
-    std::cout << "PASS 40 gesture, click-release and hand transition cases\n";
+    std::cout << "PASS 40 gesture, click-release, focus and hand transition cases\n";
 }

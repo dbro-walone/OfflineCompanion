@@ -21,6 +21,7 @@ typedef struct {
 WZRig *wzCreateRig(void);
 void wzDestroyRig(WZRig *rig);
 void wzReset(WZRig *rig,int desk);
+void wzFocus(WZRig *rig,int active);
 void wzStrike(WZRig *rig,int side,double x,double y);
 void wzPointer(WZRig *rig,double x,double y,int down);
 void wzCue(WZRig *rig,int code);

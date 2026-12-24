@@ -119,9 +119,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             NSMenu.popUpContextMenu(self.menu, with:event, for:self.pet)
         }
         window.orderFrontRegardless()
-        setupMenu()
         panel = OfficePanel(anchor:{ [weak self] in self?.window.frame ?? .zero },
                             motion:{ [weak self] code in self?.pet.cue(code) }, testing:smoke)
+        panel.focusChanged = { [weak self] active in self?.pet.setFocus(active) }
+        setupMenu()
         if !smoke {
             controls.key = { [weak self] code in
                 guard let self, self.window.isVisible else {return}
