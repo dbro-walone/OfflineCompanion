@@ -281,6 +281,8 @@ struct AppState {
     Pt lastHoverCanvas = {};
     std::string statsDay;
     int lastSavedPetSessions = 0;
+    unsigned officeBits = 0xFF;
+    double officeReportTime = 0.0;
 
     // Reusable 32-bit premultiplied DIB backing buffer
     HDC memDC = nullptr;
@@ -1205,6 +1207,28 @@ static bool isMediaAudiblyPlaying() {
     return found;
 }
 
+/// Desk status for the Office companion scheduler: numeric flags only, no text, titles or input.
+unsigned officeStatusBits(const AppState& app, bool fullscreenFg) {
+    unsigned bits = 0;
+    if (app.isVisible && !app.hiddenByFullscreen && app.hwnd && !IsIconic(app.hwnd)) bits |= 0x01;
+    if (app.isDragging || app.inContextMenu) bits |= 0x02;
+    if (fullscreenFg) bits |= 0x04;
+    if (app.settings.obsCaptureMode != 0 || app.settings.fullClickThrough) bits |= 0x08;
+    if (app.physics.officeCue.animating() || app.physics.petHeadIntensity > 0.15f) bits |= 0x10;
+    if (!app.settings.companionEnabled || app.settings.alwaysHunt) bits |= 0x20;
+    if (app.isRecreatingHwnd || !app.hwnd) bits |= 0x40;
+    return bits;
+}
+
+/// Changed status is forwarded on the next pass; unchanged status is repeated at most once a second.
+void officeStatus(AppState& app, unsigned bits) {
+    const double now = nowSeconds();
+    if (bits == app.officeBits && now - app.officeReportTime < 1.0) return;
+    app.officeBits = bits;
+    app.officeReportTime = now;
+    app.office.report(bits);
+}
+
 /// Twice per second: watchdog, fullscreen auto-hide, topmost re-assert, and UIPI detection.
 void housekeeping(AppState& app) {
     double now = nowSeconds();
@@ -1270,6 +1294,7 @@ void housekeeping(AppState& app) {
         }
     }
 
+    if (CatSettings::portraitsOnly && app.office.installed()) officeStatus(app, officeStatusBits(app, fullscreenFg));
     app.input.recoverKeyboardDelivery(app.hwnd, now, fullscreenFg);
 
     // Detect admin-level apps (WPS Office/PPT, games, admin terminals) whose keystrokes Windows withholds (UIPI).

@@ -41,6 +41,16 @@ public:
     static constexpr UINT FromHost = WM_APP + 0x351;
     static constexpr UINT_PTR StartupTimer = 0x351;
 
+    // Numeric desk status for the Office host. The low six bits describe
+    // visibility, input, fullscreen, capture, motion and validity only.
+    static constexpr WPARAM Status = 0x40;
+    static constexpr unsigned StatusMask = 0x3F;
+
+    bool report(WPARAM bits) const {
+        if (!owns(window)) return false;
+        return PostMessageW(window, ToHost, Status | (bits & StatusMask), 0) != FALSE;
+    }
+
     bool installed() const { return !exe.empty(); }
 
     bool accepts(HWND sender) const { return window == sender && owns(sender); }

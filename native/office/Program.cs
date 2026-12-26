@@ -14,7 +14,12 @@ namespace Wangzai.Office
         public static int Main(string[] args)
         {
             if (args.Length == 1 && args[0] == "--self-test")
-                return ModelSelfTest.Run();
+            {
+                int code = ModelSelfTest.Run();
+                if (code != 0) return code;
+                code = MemorySelfTest.Run();
+                return code == 0 ? CompanionSelfTest.Run() : code;
+            }
 
             bool test = args.Length == 1 && args[0] == "--ui-test";
             long owner = 0;

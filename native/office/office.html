@@ -228,6 +228,8 @@ body{background:#f6f9ff}
 #page.model .good{color:#007755}
 #page.model .notice{line-height:1.45;margin:2px 0 8px}
 #page.model .field input{user-select:text}
+#page .memcard .grow{white-space:normal;line-height:1.5;padding:8px 4px}
+#page .memcard .grow b{font-weight:600}
 #page.model .checkrow{display:flex;align-items:center;gap:6px;cursor:pointer;font-size:14px;white-space:nowrap}
 #page .chatrow .msg{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 #page .chatrow .msg.errorText{color:#993727}
@@ -405,7 +407,7 @@ let page='home',tab='today',stack=[],pinned=false,mode='auto',draft='',viewdata=
 const pageEl=$('#page'),bar=$('#bar'),pop=$('#pop'),bubble=$('#bubble')
 const builtin=[['polish','润色','write'],['shorten','精简','short'],['translate','翻译','lang'],['summary','摘要','sum'],['extract','提待办','list']]
 const skills=()=>D.custom.map(x=>[x.id,x.name,'spark']).concat(builtin)
-const tnames={home:'快捷办公',ai:'旺仔 AI',task:'添加待办',note:'随手记',focus:'专注时钟',health:'喝水与休息',settings:'设置',help:'交互指南',library:'快捷技能',skill:'新建技能',model:'模型配置'}
+const tnames={home:'快捷办公',ai:'旺仔 AI',task:'添加待办',note:'随手记',focus:'专注时钟',health:'喝水与休息',settings:'设置',help:'交互指南',library:'快捷技能',skill:'新建技能',model:'模型配置',memory:'记忆管理',memoryItem:'记忆详情',followUp:'旺仔想问的事',companion:'主动陪伴',completed:'今天完成的事',wrapUp:'收工整理',break:'休息一下'}
 const modes={auto:['spark','智能识别'],task:['list','待办'],note:['note','随手记'],remind:['bell','定时提醒'],ai:['chat','问旺仔']}
 
 let warned=false,busy='',talk=0,alert=D.pendingAlerts[0]||null
@@ -432,10 +434,14 @@ function titlebar(){
 }
 function render(){
  titlebar();pageEl.className=page+' enter';pageEl.scrollTop=0
- pageEl.innerHTML=({home,task:editor,note:editor,ai:aiView,focus:focusView,health,library,skill:skillForm,model:modelForm,help,settings})[page]()
+ const view=({home,task:editor,note:editor,ai:aiView,focus:focusView,health,library,skill:skillForm,model:modelForm,help,settings,
+  memory:memoryView,memoryItem:memoryItemView,followUp:followUpView,companion:companionView,completed:completedView,wrapUp:wrapUpView,break:breakView})[page]
+ pageEl.innerHTML=view?view():''
  if(page==='home'){drawList();quickHint();$('.skillstrip .chips').addEventListener('wheel',e=>{if(e.currentTarget.scrollWidth>e.currentTarget.clientWidth){e.currentTarget.scrollLeft+=e.deltaY;e.preventDefault()}},{passive:false})}
  if(page==='focus')paintTimer()
  if(page==='ai')aiRender()
+ if(page==='memory'&&mem.enabled&&mem.available&&!mem.items.length&&!mem.loading)loadMemory()
+ if(page==='companion'&&!viewdata.history)loadHistory()
  rest()
 }
 function go(target,data={},back=false){
@@ -482,9 +488,10 @@ function parse(){
 }
 function quickHint(){
  const e=$('#hint'),v=parse()
- e.hidden=!draft.trim();e.textContent=(v.kind==='task'?(v.due?'提醒 · '+readable(v.due):v.warning||v.alarm?'提醒 · 选择时间':'添加待办'):v.kind==='note'?'保存笔记':v.kind==='focus'?'专注 '+v.minutes+' 分钟':v.kind==='list'?'查看今日待办':'旺仔 AI · '+(skills().find(x=>x[0]===v.skill)?.[1]||'对话'))+'    ↵'
+ e.hidden=!draft.trim();e.textContent=(memoryCommand(draft)?'记忆指令 · '+({remember:'保存记忆',forget:'查找并忘记',list:'查看记忆'})[memoryCommand(draft).kind]:(v.kind==='task'?(v.due?'提醒 · '+readable(v.due):v.warning||v.alarm?'提醒 · 选择时间':'添加待办'):v.kind==='note'?'保存笔记':v.kind==='focus'?'专注 '+v.minutes+' 分钟':v.kind==='list'?'查看今日待办':'旺仔 AI · '+(skills().find(x=>x[0]===v.skill)?.[1]||'对话'))+'    ↵')
 }
 function quickSubmit(){
+ if(caps.memory&&memoryCommand(draft)){const c=memoryCommand(draft);draft='';openMemoryCommand(c);return}
  if(!draft.trim()){showExamples($('.composer .minor'));return}
  let z=parse()
  if(z.kind==='ai'){if(busy){say('我还在处理上一条。','returnAI','查看进度');return}launchAI(z.skill||'chat',z.title,mode==='ai');draft='';return}
@@ -527,7 +534,7 @@ function saveItem(){
  if(alarm&&(!due||due<=now()))return error('请设置一个将来的提醒时间。','#editDue')
  let t={...v,id:v.id||uid(),title,due,time:now()}
  delete t.quick;delete t.alarm;delete t.warning;delete t.heading
- if(due)t.done=false
+ if(due){t.done=false;delete t.completedAtUtc}
  let items=n?D.notes:D.tasks
  if(v.id){forgetReminder(v.id);Object.assign(items.find(a=>a.id===v.id),t)}
  else items.unshift(t)
@@ -547,7 +554,7 @@ function startFocus(seconds){
  if(!Number.isInteger(seconds)||seconds<1||seconds>10800)return error('请设置 1 到 180 分钟的整数时长。')
  if(seconds>=60)D.minutes=seconds/60
  D.focus={end:now()+seconds*1000,total:seconds*1000}
- save();render();paintTimer();say('专注开始，我陪你。','hide','收起面板','look')
+ save();render();paintTimer();say('专注开始，我陪你。','hide','收起面板','look');sendSnapshot()
 }
 function paintTimer(){
  let f=D.focus,left=f?Math.max(0,f.paused?f.left:f.end-now()):D.minutes*60000
@@ -574,7 +581,7 @@ function health(){
 function queueAlert(a){
  if(!a.demo&&a.k!=='task'&&D.pendingAlerts.some(item=>item.k===a.k&&!item.demo)){save();return}
  a.id||=uid()
- D.pendingAlerts.push(a);save()
+ D.pendingAlerts.push(a);save();sendSnapshot()
  if(!alert){alert=a;showAlert()}
 }
 function showAlert(){
@@ -601,13 +608,13 @@ function closeAlert(snooze){
  let a=alert;if(!a)return
  let t=D.tasks.find(t=>t.id===a.id)
  if(a.demo&&snooze){D.snoozes??=[];D.snoozes.push({...a,due:now()+600000})}
- else if(t){if(snooze)t.due=now()+600000;else t.done=true}
+ else if(t){if(snooze)t.due=now()+600000;else{t.done=true;t.completedAtUtc=new Date().toISOString()}}
  else if(snooze){D.snoozes??=[];D.snoozes.push({...a,due:now()+600000})}
 
  $('#alert').classList.remove('shown')
  post('notify.clear');D.pendingAlerts.shift();alert=D.pendingAlerts[0]||null
  save();drawList();notify(snooze?'好，10 分钟后再叫你。':'好哒！')
- if(alert)showAlert()
+ if(alert)showAlert();sendSnapshot()
 }
 let lastMinute=''
 function tick(){
@@ -646,7 +653,7 @@ function launchAI(k='chat',text='',run=false){
 function aiView(){
  let action=activeSkill()?.[1]||'问旺仔'
  return `<div class="between aiExtras"><div class="f">${btn('choose',ic(activeSkill()?.[2]||'chat',16)+esc(action)+ic('down',15),'mode')}${btn('model',esc(model.name)+ic('down',14),'minor')}</div>${btn('newChat',ic('add',16)+'新对话','minor')}</div>
- <div id="chatlog"></div><div id="writer"><div class="between tools">${btn('sampleAI',ic('bulb',16)+'填入示例','minor')}${btn('library',ic('spark',15)+'快捷技能','minor')}</div>
+ <div id="chatlog"></div><div id="writer"><div class="between tools">${btn('sampleAI',ic('bulb',16)+'填入示例','minor')}${memoryOn()&&ai.skill==='chat'?btn('extractMem',ic('db',15)+'提取记忆','minor'):''}${btn('library',ic('spark',15)+'快捷技能','minor')}</div>
  <div class="composer"><textarea rows="2" id="prompt" aria-label="AI 输入" placeholder="${ai.skill==='chat'?'问问旺仔，或输入一句指令…':'粘贴要处理的文字…'}" maxlength="10000">${esc(ai.input)}</textarea><div class="between"><span class="mini f">${ic('lock',13)}对话发往所选模型</span><div id="sendBox"></div></div></div></div>`
 }
 function aiRender(){
@@ -667,13 +674,15 @@ function aiRender(){
  log.innerHTML=`<div class="hello"><span>${ic('spark',32,1.7)}</span><h2>${lab?esc(lab):esc(greeting('有什么我能帮忙的？'))}</h2><div class="mini">${esc(sub)}</div></div>`+
  (ai.skill==='chat'?`<div class="prompts">${[['asktoday','今天还有哪些待办？','list'],['tryextract','把评审意见整理成待办','spark'],['tryreport','润色一段工作汇报','write']].map(([a,l,i])=>btn(a,ic(i,16)+l+ic('go',15),'suggest')).join('')}</div>`:btn('runSample',ic('play',15)+'用示例体验'+esc(lab),'primary wide'))
  }else{
- log.innerHTML=ai.log.map((m,i)=>`<div class="chatrow ${m.me?'me':'wang'}">${m.me?'':'<div class="author">'+ic('spark',14)+'旺仔 · '+(m.stopped?'已停止':m.error?'请求失败':esc(m.source))+'</div>'}<div class="msg">${esc(m.text)||'<span class="dots">正在整理…</span>'}</div></div>`).join('')+
- (!busy&&tail&&!tail.me?`<div class="f wrap msglinks">${btn('copy',ic('copy',15)+'复制','minor')}${btn('toNote',ic('note',15)+'存笔记','minor')}${btn('retry',ic('reset',15)+'重试','minor')}${tail.error?btn('model','模型配置','link'):ai.choices||tail.stopped?'':btn('makeList',ic('list',15)+'提取待办','minor')}</div>`:'')
+ log.innerHTML=ai.log.map((m,i)=>`<div class="chatrow ${m.me?'me':'wang'}">${m.me?'':'<div class="author">'+ic('spark',14)+'旺仔 · '+(m.stopped?'已停止':m.error?'请求失败':esc(m.source)+(m.usedMemory?' · 已附记忆':''))+'</div>'}<div class="msg">${esc(m.text)||'<span class="dots">正在整理…</span>'}</div></div>`).join('')+
+ (!busy&&tail&&!tail.me?`<div class="f wrap msglinks">${btn('copy',ic('copy',15)+'复制','minor')}${btn('toNote',ic('note',15)+'存笔记','minor')}${btn('retry',ic('reset',15)+'重试','minor')}${memoryOn()&&ai.skill==='chat'?btn('remember:'+String(ai.log.length-1),'记住这段','minor')+btn('remember:'+String(ai.log.length-2),'记住提问','minor'):''}${tail.error?btn('model','模型配置','link'):ai.choices||tail.stopped?'':btn('makeList',ic('list',15)+'提取待办','minor')}</div>`:'')
  if(ai.choices?.confirmed&&!busy)log.innerHTML+=choiceMarkup()
  log.scrollTop=log.scrollHeight
  }
+ if(!busy&&(preview||extract||previewing))log.innerHTML+=preview?previewMarkup():extract?extractMarkup():'<div class="review"><b>正在查找相关记忆…</b></div>'
+ if(!busy&&(preview||extract||previewing))log.scrollTop=log.scrollHeight
  $('#sendBox').innerHTML=busy?btn('halt',ic('stop',19,2.6),'send stop','aria-label="停止生成" title="停止生成"'):btn('sendAI',ic('up',20,2.3),'send','aria-label="发送消息" title="发送消息"')
- $('#prompt').disabled=!!busy
+ $('#prompt').disabled=!!busy||previewing
 }
 function choiceMarkup(){
  let a=ai.choices
@@ -708,41 +717,6 @@ function reviewTasks(src,answer){
  return rows.length?{src,rows:rows.map(title=>({title,checked:true})),confirmed:0}:null
 }
 function sampleText(){return ai.skill==='chat'?'今天还有哪些待办？':ai.skill==='extract'?taskEx:OFFICE_EXAMPLE}
-function sendAI(){
- const val=ai.input.trim()
- if(busy)return
- if(!val){$('#prompt')?.focus();return notify('先输入要处理的内容。','look')}
- // Reads of the local task list never become model context, even in subsequent turns.
- const local=ai.skill==='chat'&&parseQuick(val).kind==='list'
- if(!local&&!model.model){
-  go('model');notify('先配置模型，返回后可继续发送。','look');return
- }
- const instruction=instructions[ai.skill]||D.custom.find(x=>x.id===ai.skill)?.prompt
- if(!instruction)return notify('请重新选择技能。','look')
- const messages=[{role:'system',content:instruction}]
- if(ai.skill==='chat'){
-  for(let i=Math.max(0,ai.log.length-12);i<ai.log.length;i+=2){
-   const last=ai.log[i+1]
-   if(last&&!last.local&&!last.stopped&&!last.error){
-    messages.push({role:'user',content:ai.log[i].text},{role:'assistant',content:last.text})
-   }
-  }
- }
- messages.push({role:'user',content:val})
- ai.choices=null;ai.input=''
- const reply={text:'',local,source:local?'本机待办':model.model}
- ai.log.push({me:true,text:val,local},reply)
- if($('#prompt'))$('#prompt').value=''
- if(local){
-  const rows=today().filter(t=>!t.done)
-  reply.text=greeting(rows.length?'今天还有 '+rows.length+' 件事。':'今天的待办都完成啦！')+
-   rows.map((t,i)=>'\n'+(i+1)+'. '+(t.due?hm(t.due)+'  ':'')+t.title).join('')
-  aiRender();return
- }
- busy=uid()
- aiRender();rest();WZ.think(true)
- post('ai.send',{id:busy,messages})
-}
 let streamFrame=0
 function receiveAI(m){
  if(!busy||m.id!==busy)return
@@ -760,7 +734,7 @@ function receiveAI(m){
   return
  }
  if(!['ai.error','ai.done'].includes(m.type))return
- busy='';WZ.think(false)
+ busy='';WZ.think(false);sendSnapshot()
  if(m.type==='ai.error'||!reply.text.trim()){
   reply.error=true
   reply.text+=(reply.text?'\n\n':'')+(m.text||'模型未返回内容，请检查模型配置。')
@@ -864,7 +838,7 @@ function applyAddress(){
 }
 
 function settings(){
- return `<div class="block smallpad">${[['address','chat','称呼设置',preferredName()||addressNames.none],['model','db','模型配置',model.name],['library','spark','AI 快捷技能',skills().length+' 项'],['health','drop','喝水与休息','提醒间隔'],['focus','clock','专注时钟',D.focus?'计时中':D.minutes+' 分钟'],['help','help','交互指南','快捷键与示例']].map(([a,i,l,d])=>btn(a,ic(i,18)+l+'<span class="mini">'+esc(d)+'</span>'+ic('go',15),'lineitem grow')).join('')}</div>`+
+ return `<div class="block smallpad">${[['address','chat','称呼设置',preferredName()||addressNames.none],['model','db','模型配置',model.name],['memory','db','记忆管理',caps.memory?(mem.enabled?'已开启':'未开启'):'当前宿主不支持'],...(caps.companion?[['companion','spark','主动陪伴',comp.settings?.enabled?'已开启':'未开启']]:[]),['library','spark','AI 快捷技能',skills().length+' 项'],['health','drop','喝水与休息','提醒间隔'],['focus','clock','专注时钟',D.focus?'计时中':D.minutes+' 分钟'],['help','help','交互指南','快捷键与示例']].map(([a,i,l,d])=>btn(a,ic(i,18)+l+'<span class="mini">'+esc(d)+'</span>'+ic('go',15),'lineitem grow')).join('')}</div>`+
 
  explain('旺仔办公 · V1.2<br>'+(persistent?'待办、笔记、提醒和个人设置保存在本机。':'本机存储不可用，修改仅在本次运行有效。')+'对话随进程退出清空。仅使用 AI 时发送输入及当前对话上下文。其他笔记和待办不会自动发给模型。')
 }
@@ -901,7 +875,7 @@ function help(){
  <div class="info">Alt + W 唤起快捷办公，Esc 返回或收起。Enter 发送，Shift + Enter 换行。</div>${explain('使用 AI 前，请打开设置，填写模型地址和模型 ID。桌宠只在运行时提供提醒。')}${btn('home','回到快捷办公','primary wide')}`
 }
 function trigger(a,el){
- let [k,x]=a.split(':')
+ let [k,...parts]=a.split(':'),x=parts.join(':')
  if(!['mode','examples','choose'].includes(k))pop.hidden=true
  switch(k){
 
@@ -911,7 +885,7 @@ function trigger(a,el){
  case 'addrCancel':addressBox.close();break
  case 'pin':pinned=!pinned;post('pin',{value:pinned});titlebar();notify(pinned?'已固定，点空白处也不会收起。':'已取消固定。','look');break
  case 'back':back();break
- case 'home':case 'model':case 'library':case 'settings':case 'health':case 'help':case 'focus':go(k);break
+ case 'home':case 'model':case 'library':case 'settings':case 'health':case 'help':case 'focus':case 'memory':case 'companion':case 'completed':case 'wrapUp':case 'break':go(k);break
  case 'quick':quickSubmit();break
  case 'mode':menu(el,Object.entries(modes).map(([id,[i,l]])=>['setmode:'+id,l,i]));break
  case 'setmode':mode=x;render();$('#quick').focus();break
@@ -928,7 +902,8 @@ function trigger(a,el){
  case 'check':{
  let t=D.tasks.find(t=>t.id===x);t.done=!t.done
  if(t.done)forgetReminder(t.id)
- save();drawList()
+ if(t.done)t.completedAtUtc=new Date().toISOString();else delete t.completedAtUtc
+ save();drawList();sendSnapshot()
  notify(t.done?'又完成一件，真棒！':'这件事放回待办啦。',t.done?'yay':'look')
  break}
  case 'edit':{
@@ -951,8 +926,8 @@ function trigger(a,el){
  if(D.focus){go('focus');notify('有一轮专注在进行中。','look');break}
  if(page!=='focus')go('focus')
  startFocus(10);break
- case 'pauseFocus':{let f=D.focus;if(f.paused)f.end=now()+f.left;else f.left=Math.max(0,f.end-now());f.paused=!f.paused;save();render();break}
- case 'stopFocus':D.focus=null;save();render();notify('专注已结束，休息一下吧。','wave');break
+ case 'pauseFocus':{let f=D.focus;if(f.paused)f.end=now()+f.left;else f.left=Math.max(0,f.end-now());f.paused=!f.paused;save();render();sendSnapshot();break}
+ case 'stopFocus':D.focus=null;save();render();sendSnapshot();notify('专注已结束，休息一下吧。','wave');break
  case 'interval':{let [id,m]=x.split('-');D.health[id]=Number(m);D.health[id+'Time']=now()+Number(m)*60000;save();render();notify(+m?'已设置为每 '+m+' 分钟提醒。':'提醒已关闭。','look');break}
  case 'healthDemo':queueAlert({k:x,demo:true,title:x==='water'?'喝水时间到，和我一起喝吧！':'站起来伸个懒腰吧！'});break
  case 'show-alert':showAlert();break
@@ -975,6 +950,50 @@ function trigger(a,el){
  case 'makeList':{let t=ai.skill==='extract'?ai.log.at(-2).text:ai.log.at(-1).text;launchAI('extract',t,true);break}
 
  case 'confirmList':confirmList();break
+ case 'memEnable':memCall('memory.settings',{enabled:true}).then(r=>{if(!r.ok)return error(r.error.text);mem.enabled=true;mem.revision=r.revision;if(mem.draft)go('memoryItem',{draft:mem.draft});else loadMemory()});break
+ case 'memToggle':memCall('memory.settings',{enabled:false,expectedRevision:mem.revision}).then(r=>{if(!r.ok)return error(r.error.text);mem.enabled=false;preview=null;render()});break
+ case 'memRetry':memCall('memory.retry').then(r=>{mem.available=!!r.data.available;mem.enabled=!!r.data.enabled;if(mem.available)loadMemory();else render()});break
+ case 'memReset':if(!el.dataset.confirming){el.dataset.confirming=1;el.textContent='确认重置？已有记录将删除';return}memCall('memory.reset',{confirm:true}).then(r=>{mem.available=true;mem.enabled=false;render();notify('记忆库已重置。','look')});break
+ case 'memClear':if(!viewdata.count){memCall('memory.prepareClear').then(r=>{if(!r.ok)return error(r.error.text);viewdata.count=r.data.count;viewdata.token=r.data.token;el.textContent='确认清空 '+r.data.count+' 条？'});return}memCall('memory.clear',{token:viewdata.token,expectedRevision:mem.revision}).then(r=>{viewdata.count=0;if(!r.ok)return error(r.error.text);mem.revision=r.data.revision;loadMemory();notify('记忆已清空。','look')});break
+ case 'memNew':mem.conflict=null;go('memoryItem',{draft:{}});break
+ case 'memMore':loadMemory(false);break
+ case 'memOpen':openMemoryItem(x);break
+ case 'memSave':memorySave();break
+ case 'memCancel':if(viewdata.draft?.id)openMemoryItem(viewdata.draft.id);else{mem.conflict=null;render()};break
+ case 'memReplace':{const c=mem.conflict;viewdata.draft={...c.draft,id:c.existing.id,version:c.existing.version,state:c.existing.state};mem.conflict=null;render();break}
+ case 'memOther':viewdata.draft=mem.conflict.draft;mem.conflict=null;render();$('#memTopic').focus();break
+ case 'memChat':el.setAttribute('aria-checked',el.getAttribute('aria-checked')!=='true');break
+ case 'memFollow':{const on=el.getAttribute('aria-checked')!=='true';el.setAttribute('aria-checked',on);$('#memFollowOptions').hidden=!on;break}
+ case 'memPause':memCall(viewdata.draft.state==='paused'?'memory.resume':'memory.pause',{id:viewdata.draft.id,expectedVersion:viewdata.draft.version}).then(r=>{if(!r.ok)return error(r.error.text);go('memory');loadMemory()});break
+ case 'memDelete':if(!el.dataset.confirming){el.dataset.confirming=1;el.textContent='确认删除？';return}memCall('memory.delete',{id:viewdata.draft.id,expectedVersion:viewdata.draft.version}).then(r=>{if(!r.ok)return error(r.error.text);notify('已经删除。','look');go('memory');loadMemory()});break
+ case 'memProject':memProject=x;{const p=preview;preview=null;previewing=true;requestPreview(p.question,p.messages,false)}break
+ case 'memCancelPreview':preview=null;aiRender();$('#prompt')?.focus();break
+ case 'memSend':sendWithMemory(false);break
+ case 'memSendPlain':sendWithMemory(true);break
+ case 'memPick':{const p=preview;memCall('memory.list',{purpose:'chat'}).then(r=>{if(!r.ok)return error(r.error.text);preview={pick:r.data.items||[],messages:p?.messages||buildChat(ai.input.trim())?.messages,question:p?.question||ai.input.trim()};aiRender()});break}
+ case 'memPickGo':{const ids=$$('[data-pick]:checked').map(i=>i.dataset.pick);if(!ids.length)return notify('先选择要参考的记忆。','look');const p=preview;preview=null;previewing=true;requestPreview(p.question,p.messages,ids);break}
+ case 'extractMem':extract={selecting:true,chosen:[],candidates:[]};aiRender();break
+ case 'extractCancel':extract=null;aiRender();break
+ case 'extractGo':extractGo();break
+ case 'extractSave':extractSave();break
+ case 'remember':rememberMessage(Number(x));break
+ case 'followChat':{const i=viewdata.item;launchAI('chat',i.allowChat&&i.topic?'关于「'+i.topic+'」，想再聊聊。':'');break}
+ case 'followDone':{const i=viewdata.item;memCall('memory.save',{id:i.id,expectedVersion:i.version,draft:{...i,followUp:null}}).then(r=>notify(r.ok?'好，以后不再主动问这件事。':'未能更新，请到记忆管理中处理。','look'));go('home');break}
+ case 'wrapCopy':copyText($('#wrapDraft').value);break
+ case 'wrapBuild':wrapBuild();break
+ case 'wrapAI':{const t=$('#wrapDraft').value.trim();if(!t)return error('先生成或填写清单。','#wrapDraft');viewdata.text=t;if(!model.model){go('model');notify('先配置模型，返回后可继续起草。','look');return}viewdata.confirm=true;render();break}
+ case 'wrapCancel':viewdata.confirm=false;render();break
+ case 'wrapSend':{const t=$('#wrapDraft').value.trim();if(!t)return error('清单为空。','#wrapDraft');launchAI('summary',t,true);break}
+ case 'breakGo':notify('好，起来活动一下吧！','walk');go('health');break
+ case 'compToggle':case 'compQuiet':case 'compGreeting':case 'compReturn':case 'compIdle':case 'compBreak':case 'compProgress':case 'compFollow':case 'compMotions':{const key={compToggle:'enabled',compQuiet:'quietEnabled',compGreeting:'greeting',compReturn:'returning',compIdle:'idleAllowed',compBreak:'break',compProgress:'progress',compFollow:'followUp',compMotions:'motions'}[k];const on=el.getAttribute('aria-checked')!=='true';el.setAttribute('aria-checked',on);compConfigure({[key]:on});break}
+ case 'compFreq':compConfigure({frequency:x});break
+ case 'compPause':compConfigure(null,{pause:x});break
+ case 'compResume':compConfigure(null,{pause:'none',unmute:true});break
+ case 'compClearHistory':compConfigure(null,{clearHistory:true}).then(ok=>{if(ok){viewdata.history=[];if(page==='companion')render()}});break
+ case 'compReset':compConfigure(null,{reset:true}).then(ok=>{if(ok){viewdata.history=null;if(page==='companion')render()}});break
+ case 'compQuietSave':compConfigure({quietStart:$('#compQuietStart').value||'22:00',quietEnd:$('#compQuietEnd').value||'08:00'});break
+ case 'compBreakSave':compConfigure({breakMinutes:+$('#compBreakMin').value});break
+ case 'compWrapSave':compConfigure({wrapUpMinute:CompanionMinutes($('#compWrap').value)});break
  case 'dismissDraft':ai.choices=null;aiRender();rest();break
  case 'addSkill':go('skill');break
  case 'editSkill':go('skill',{...D.custom.find(t=>t.id===x),heading:'编辑技能'});break
@@ -986,6 +1005,307 @@ function trigger(a,el){
  case 'testModel':case 'saveModel':checkConfig(k==='saveModel');break
  }
 }
+// ---------- long-term memory ----------
+let caps={memory:0,companion:0,pageId:''},cfgVersion=0
+let mem={enabled:false,available:true,revision:0,items:[],total:0,next:null,loading:false,filters:{q:'',kind:'',purpose:''},conflict:null,draft:null}
+let preview=null,previewing=false,extract=null,memProject=''
+const memWait={},KINDS={profile:'个人背景',preference:'回答偏好',project:'项目',event:'事件与感受',habit:'习惯'}
+const SOURCE={manual:'手动保存',userMessage:'你的消息',assistantMessage:'模型回答，请核对事实',extracted:'从对话提取',habitSuggestion:'习惯建议'}
+function memCall(type,args={}){return new Promise(res=>{const id=uid();memWait[id]=res;post(type,{requestId:id,...args})})}
+function memoryOn(){return !!caps.memory&&mem.enabled}
+function memoryCommand(v){
+ const t=v.replace(/^旺仔[，,\s]*/,'').replace(/^请你?[，,\s]*/,'')
+ let m=t.match(/^(?:请)?记住\s*[:：]\s*([\s\S]+)$/)
+ if(m&&m[1].trim())return {kind:'remember',text:m[1].trim()}
+ m=t.match(/^忘记\s*[:：]\s*(.+)$/)
+ if(m&&m[1].trim())return {kind:'forget',text:m[1].trim()}
+ if(/^旺仔记得什么[？?]?$/.test(t))return {kind:'list'}
+ return null
+}
+function openMemoryCommand(c){
+ if(c.kind==='list'){mem.filters={q:'',kind:'',purpose:''};go('memory');return}
+ if(c.kind==='forget'){mem.filters={q:c.text,kind:'',purpose:''};go('memory');return}
+ if(c.kind==='remember'){
+  if(!mem.enabled){mem.draft={text:c.text,source:'userMessage'};go('memory');return}
+  go('memoryItem',{draft:{text:c.text,source:'userMessage'}})
+ }
+}
+async function loadMemory(reset=true){
+ if(reset){mem.items=[];mem.next=null;mem.total=0}
+ mem.loading=true
+ const r=await memCall('memory.list',{q:mem.filters.q,kind:mem.filters.kind,purpose:mem.filters.purpose,cursor:reset?0:mem.next})
+ mem.loading=false
+ if(r.ok){const d=r.data;mem.items=reset?d.items||[]:mem.items.concat(d.items||[]);mem.next=d.next;mem.total=d.total;mem.revision=r.revision}
+ else if(r.error&&r.error.code==='unavailable')mem.available=false
+ if(page==='memory')render()
+}
+function memoryCard(i){
+ const tags=[i.allowChat?'可用于问答':'',i.followUp&&i.followUp.status==='pending'?'可回访一次':''].filter(Boolean).join(' · ')
+ const head='<b>'+esc(KINDS[i.kind]||i.kind)+(i.topic?' · '+esc(i.topic):'')+(i.field?' · '+esc(i.field):'')+'</b><br>'
+ const meta='<span class="mini">'+esc(new Date(i.updatedUtc).toLocaleString('zh-CN'))+(i.expiresUtc?' · 有效期至 '+esc(new Date(i.expiresUtc).toLocaleDateString('zh-CN')):'')+(tags?' · '+tags:'')+(i.state==='paused'?' · 已暂停':'')+'</span>'
+ return `<div class="item lineitem memcard">${btn('memOpen:'+i.id,'<span>'+head+esc(i.text)+'<br>'+meta+'</span>','grow')}${ic('go',15)}</div>`
+}
+function memoryView(){
+ if(!mem.available)return `<div class="notice">${ic('lock',16)}本机记忆暂时无法读取。已有记录保留在原文件中，普通办公和提醒不受影响。</div>`+explain('可以重试读取。若确认不再需要这些记录，可以重置为本机空库，重置后无法恢复。')+`<div class="actions">${btn('memRetry','重试读取','primary')}${btn('memReset','重置记忆库','secondary')}</div>`
+ if(!mem.enabled)return `<div class="expl">你选择保存的内容会留在这台电脑上。每次把记忆发给模型前，你都能查看并取消。你也可以只在本机查阅。</div><div class="info">记忆默认关闭。旺仔不会扫描或回填已有的聊天、待办和笔记。${model.model?'':'没有配置模型时也可以本地保存和查找，使用 AI 回答需先设置模型。'}</div>${mem.draft?'<div class="notice">'+ic('bulb',16)+'开启后可以继续保存刚才的内容。</div>':''}<div class="actions">${btn('back','暂不开启','secondary')}${btn('memEnable','开启本机记忆','primary')}</div>`
+ const f=mem.filters
+ return `<div class="between"><span class="mini">${mem.total} 条 · 按更新时间排序</span>${btn('memNew',ic('add',15)+'新增','link')}</div>
+ <div class="f wrap" style="margin:6px 0 4px;gap:7px"><div style="flex:1;min-width:120px">${boxInput('memQ',f.q,'搜索关键词','maxlength="48" aria-label="搜索记忆"')}</div><select id="memKind" class="control" aria-label="类别" style="width:auto;flex:none">${[['','全部类别'],...Object.entries(KINDS)].map(([k,l])=>`<option value="${k}" ${f.kind===k?'selected':''}>${l}</option>`).join('')}</select></div>
+ <div id="memList">${mem.items.length?mem.items.map(memoryCard).join(''):`<div class="empty">${mem.loading?'正在读取…':esc(f.q?'没有找到相关记忆。':'还没有记忆。点“新增”，或输入“记住：…”来保存。')}</div>`}</div>
+ ${mem.next!==null&&mem.next!==undefined?btn('memMore','加载更多','secondary wide tail'):''}
+ ${explain('关闭总开关后会停止新增、提取和召回，已保存的记录仍可在此查看和删除。')}<div class="between tail">${btn('memToggle','关闭本机记忆','minor danger')}${btn('memClear','清空全部…','minor danger')}</div>`
+}
+function memoryConflict(c){
+ const e=c.existing
+ return `<div class="review"><div class="between"><b>${c.kind==='duplicate'?'已经记过了':'同一事项已有不同的记录'}</b><span class="mini">请选择如何处理</span></div>
+ <div class="orig"><div class="mini">已保存 · ${esc(new Date(e.updatedUtc).toLocaleString('zh-CN'))}</div><div>${esc(e.text)}</div></div>
+ <div class="orig"><div class="mini">本次内容${c.kind==='duplicate'?'（内容相同）':'（新值）'}</div><div>${esc(c.draft.text)}</div></div>
+ <div class="between f wrap">${c.kind==='conflict'?btn('memReplace','替换旧记录','primary'):btn('memOpen:'+e.id,'打开编辑','primary')}${c.kind==='conflict'?btn('memOther','另存为不同主题','secondary'):''}${btn('memCancel','取消','secondary')}</div></div>`
+}
+function memoryItemView(){
+ const v=mem.conflict?{...mem.conflict.draft,...mem.conflict.existing}:viewdata.draft||{},c=mem.conflict,fu=v.followUp
+ const local=d=>d?new Date(new Date(d).getTime()-new Date(d).getTimezoneOffset()*60000).toISOString().slice(0,16):''
+ return (c?memoryConflict(c):'')+
+ field('内容',boxText('memText',v.text||'',c?'':'例如：技术问题先给结论，再给步骤',4))+
+ field('类别',`<select id="memKindSel" class="control">${Object.entries(KINDS).map(([k,l])=>`<option value="${k}" ${(v.kind||'project')===k?'selected':''}>${l}</option>`).join('')}</select>`)+
+ field('主题或项目',boxInput('memTopic',v.topic||'','项目类别时必填，例如：灯塔','maxlength="48"'))+
+ field('事项（单一事实，可留空）',boxInput('memField',v.field||'','例如：导出格式','maxlength="48"'))+
+ field('标签（逗号分隔，最多 5 个）',boxInput('memTags',(v.tags||[]).join(','),'交付, 报表','maxlength="130"'))+
+ field('有效期（留空为长期，事件默认 30 天）',`<input class="control" type="date" id="memExpires" value="${v.expiresUtc?new Date(v.expiresUtc).toLocaleDateString('sv-SE'):''}">`)+
+ `<div class="between subhead"><span class="f">${ic('chat')}可用于问答（发送前仍可取消）</span>${btn('memChat','','switch','id="memChat" role="switch" aria-label="可用于问答" aria-checked="'+!!v.allowChat+'"')}</div>
+ <div class="between subhead"><span class="f">${ic('bell')}允许一次回访</span>${btn('memFollow','','switch','id="memFollow" role="switch" aria-label="允许一次回访" aria-checked="'+!!fu+'"')}</div>
+ <div id="memFollowOptions" ${fu?'':'hidden'}>${boxInput('memFrom',local(fu?.fromUtc),'','type="datetime-local" aria-label="回访开始时间"')}${boxInput('memUntil',local(fu?.untilUtc),'','type="datetime-local" aria-label="回访结束时间"')}<p class="mini">${caps.companion&&comp.settings?.enabled?'回访可能因免打扰而跳过。':'主动陪伴未开启，当前不会投递回访。'}</p></div>
+ <div class="error" role="alert"></div><div class="actions">${btn('back',c?'取消':'返回','secondary')}${btn('memSave','保存','primary')}</div>`+
+ (v.id?`<div class="between tail">${btn('memPause',v.state==='paused'?'恢复':'暂停','minor')}${btn('memDelete',ic('trash')+'删除','minor danger')}</div>`:'')+
+ `<p class="mini tail">来源：${esc(SOURCE[v.source||'manual'])}。保存以本机写入为准。</p>`
+}
+async function memorySave(){
+ const v=viewdata.draft||{},c=mem.conflict,text=$('#memText').value.trim()
+ if(!text)return error('先写一点内容吧。','#memText')
+ const on=id=>$(id).getAttribute('aria-checked')==='true'
+ const draft={text,kind:$('#memKindSel').value,topic:$('#memTopic').value.trim(),field:$('#memField').value.trim(),tags:$('#memTags').value.split(/[,，]/).map(s=>s.trim()).filter(Boolean),allowChat:on('#memChat'),source:c?c.draft.source:v.source||'manual'}
+ if($('#memExpires').value)draft.expiresUtc=new Date($('#memExpires').value+'T23:59:59').toISOString()
+ if(on('#memFollow')){const f=$('#memFrom').value,u=$('#memUntil').value;if(!f||!u)return error('请选择回访的起止时间。','#memFrom');draft.followUp={fromUtc:new Date(f).toISOString(),untilUtc:new Date(u).toISOString()}}
+ const args={draft}
+ if(v.id&&!c){args.id=v.id;args.expectedVersion=v.version}
+ if(!args.id&&draft.kind==='project'&&!draft.topic)return error('项目类记忆需要填写主题。','#memTopic')
+ const r=await memCall('memory.save',args)
+ if(r.ok&&r.data.conflict){mem.conflict={kind:r.data.conflict.kind,existing:r.data.conflict.existing,draft:{...draft}};return render()}
+ if(!r.ok)return error(r.error.text)
+ mem.conflict=null;notify('已保存到本机记忆。');go('memory');loadMemory()
+}
+async function openMemoryItem(id){
+ const r=await memCall('memory.get',{id})
+ if(!r.ok)return notify(r.error.text,'look')
+ mem.conflict=null;go('memoryItem',{draft:r.data.item})
+}
+function followUpView(){
+ const i=viewdata.item
+ if(!i)return `<div class="empty">这条回访已失效，可能已被删除或改动。</div>`
+ return `<div class="notice">${ic('bell',16)}这是你之前允许旺仔回头问起的事。</div><div class="block"><div class="label">${ic('note',18)} ${esc(KINDS[i.kind]||i.kind)}${i.topic?' · '+esc(i.topic):''}</div><div class="info" style="user-select:text">${esc(i.text)}</div><div class="mini">${esc(SOURCE[i.source]||'')} · ${esc(new Date(i.updatedUtc).toLocaleString('zh-CN'))}</div></div><div class="actions">${btn('followChat','继续聊','primary')}${btn('followDone','不再问这件事','secondary')}</div>${btn('back','返回','minor wide tail')}`
+}
+async function openMemoryFollow(id){
+ const r=await memCall('memory.get',{id})
+ if(!r.ok)return notify(r.error.text,'look')
+ go('followUp',{item:r.data.item})
+}
+function completedToday(){return D.tasks.filter(t=>t.done&&t.completedAtUtc&&datepart(t.completedAtUtc)===datepart(now()))}
+function completedView(){
+ const rows=completedToday().sort((a,b)=>b.completedAtUtc-a.completedAtUtc)
+ return `<div class="notice">${ic('check',16)}今天完成了 ${rows.length} 件事，辛苦啦。</div>`+(rows.length?rows.map(t=>`<div class="item">${btn('check:'+t.id,ic('check',14,2.8),'check yes','aria-label="撤销完成 '+esc(t.title)+'"')}<span class="title done">${esc(t.title)}</span></div>`).join(''):'<div class="empty">今天还没有完成的事项。</div>')+btn('home','回到快捷办公','primary wide tail')
+}
+function wrapUpView(){
+ const rows=completedToday().sort((a,b)=>b.completedAtUtc-a.completedAtUtc)
+ viewdata.rows??=rows.map(t=>({id:t.id,title:t.title,checked:false}))
+ viewdata.rows=viewdata.rows.filter(r=>rows.some(t=>t.id===r.id))
+ viewdata.rows.forEach(r=>{r.title=rows.find(t=>t.id===r.id).title})
+ return `<div class="notice">${ic('sum',16)}勾选要整理的事项，在本地生成清单。只有点击发送后才会交给模型。</div>`+
+ (viewdata.rows.length?viewdata.rows.map((r,i)=>`<div class="draftrow"><input type="checkbox" data-wrap="${i}" ${r.checked?'checked':''} aria-label="选择 ${esc(r.title)}"><textarea data-wraptext="${i}" rows="${r.title.length>21?2:1}">${esc(r.title)}</textarea></div>`).join(''):'<div class="empty">今天还没有完成的事项。</div>')+
+ field('日报草稿（可编辑）',boxText('wrapDraft',viewdata.text||'','今天完成的事…',6))+
+ `<div class="between"><span class="mini">${ic('lock',13)}${esc(model.base||'')}${model.model?' · '+esc(model.model):' · 未配置模型'}</span><div class="f">${btn('wrapCopy',ic('copy',14)+'复制','minor')}${btn('wrapBuild','生成清单','secondary')}${btn('wrapAI','用 AI 起草','primary')}</div></div>${viewdata.confirm?`<div class="notice">${ic('lock',16)}点击发送后，上面的草稿将发往 ${esc(model.base||'')}（${esc(model.model)}）起草日报。</div><div class="actions">${btn('wrapCancel','取消','secondary')}${btn('wrapSend',ic('up',15)+'发送','primary')}</div>`:''}<div class="error" role="alert"></div>`
+}
+function wrapBuild(){
+ const picked=$$('[data-wraptext]').map(t=>({checked:t.previousElementSibling?.checked??false,title:t.value.trim()})).filter(r=>r.checked&&r.title)
+ const text=picked.length?'今天完成：\n'+picked.map(r=>'- '+r.title).join('\n'):''
+ $('#wrapDraft').value=text;viewdata.text=text
+}
+function breakView(){
+ return `<div class="middle"><div class="hello"><span>${ic('walk',30,1.7)}</span><h2>${esc(greeting('要不要停一下？'))}</h2><div class="mini">离开座位活动一下，看看远处。旺仔不会锁屏或暂停应用。</div></div></div><div class="actions">${btn('home','稍后','secondary')}${btn('breakGo','休息一会儿','primary')}</div>${btn('health','查看喝水与久坐提醒','minor wide tail')}`
+}
+// ---------- proactive companion ----------
+let comp={settings:null,snapshotId:0}
+const compWait={},RULES={greeting:'主动问候',return:'离开后返回',break:'休息关怀',milestone:'工作鼓励',wrapUp:'收工整理',followUp:'话题回访'}
+function CompanionMinutes(v){const m=/^(\d{1,2}):(\d{2})$/.exec(v||'');return m?(+m[1])*60+(+m[2]):1080}
+function copyText(t){return navigator.clipboard?.writeText(t).then(()=>notify('复制好了。'),()=>notify('无法自动复制，请选中文字手动复制。','look'))}
+function sendSnapshot(seq){
+ if(!caps.companion||!comp.settings||!comp.settings.enabled)return
+ const done=completedToday().length
+ let next=null
+ const consider=t=>{if(t&&t.due&&t.due>now()&&(!next||t.due<next))next=t.due}
+ D.tasks.forEach(t=>{if(!t.done)consider(t)})
+ D.snoozes.forEach(consider)
+ if(D.focus&&!D.focus.paused)consider({due:D.focus.end})
+ for(const k of ['water','move'])if(D.health[k])consider({due:D.health[k+'Time']})
+ post('companion.snapshot',{v:1,pageId:caps.pageId,seq:seq??null,snapshotId:++comp.snapshotId,focus:D.focus?(D.focus.paused?'paused':'running'):'none',alertCount:D.pendingAlerts.length+(alert?1:0),nextAlertUtc:next?new Date(next).toISOString():null,modelBusy:!!busy,moveReminderEnabled:!!D.health.move,completedToday:done})
+}
+function companionView(){
+ const s=comp.settings||{}
+ const row=(a,l,on,note)=>`<div class="between lineitem"><span class="grow">${l}${note?`<span class="mini">${note}</span>`:''}</span>${btn(a,'','switch','role="switch" aria-label="'+l+'" aria-checked="'+!!on+'"')}</div>`
+ if(s.available===false)return `<div class="notice">${ic('lock',16)}陪伴记录暂时无法读取，主动陪伴已暂停。正式提醒不受影响。</div><div class="actions">${btn('compReset','重置陪伴设置','secondary')}${btn('back','返回','primary')}</div>`
+ const paused=s.paused,muted=s.muted
+ return `<div class="expl">旺仔可以在你方便的时候打个招呼，或问问你指定的事情。你可以随时让它安静。自动出现的内容由本机生成。</div>
+ <div class="block smallpad">${row('compToggle','主动陪伴',s.enabled,'开启后按下面的场景和时段出现')}
+ ${row('compQuiet','安静时段',s.quietEnabled,esc(s.quietStart)+' 至 '+esc(s.quietEnd))}
+ <div class="f" style="gap:7px;margin:4px 0 6px"><span class="mini">起止</span>${boxInput('compQuietStart',s.quietStart||'22:00','','type="time" aria-label="安静开始时间" style="width:auto;flex:1"')}${boxInput('compQuietEnd',s.quietEnd||'08:00','','type="time" aria-label="安静结束时间" style="width:auto;flex:1"')}${btn('compQuietSave','保存','secondary','style="min-height:34px;padding:5px 11px"')}</div>
+ ${row('compGreeting','主动问候',s.greeting,'早上 08:00–11:00，每天最多一次')}
+ ${row('compReturn','离开后返回',s.returning,'需要允许读取系统空闲时长')}
+ ${row('compIdle','允许读取系统空闲时长',s.idleAllowed,'只读取系统空闲了多久，不记录按键、轨迹或窗口')}
+ ${row('compBreak','休息关怀',s.break,'连续使用电脑后提醒活动，原久坐提醒开启时不生效')}
+ <div class="f" style="gap:7px;margin:4px 0 6px"><span class="mini">阈值</span><select id="compBreakMin" class="control" style="width:auto;flex:1">${[45,60,90].map(m=>`<option value="${m}" ${s.breakMinutes===m?'selected':''}>${m} 分钟</option>`).join('')}</select>${btn('compBreakSave','保存','secondary','style="min-height:34px;padding:5px 11px"')}</div>
+ ${row('compProgress','工作进展及收工',s.progress,'允许使用待办汇总，用于完成鼓励和收工整理')}
+ <div class="f" style="gap:7px;margin:4px 0 6px"><span class="mini">收工时刻</span>${boxInput('compWrap',s.wrapUpMinute||'18:00','','type="time" aria-label="收工时刻" style="width:auto;flex:1"')}${btn('compWrapSave','保存','secondary','style="min-height:34px;padding:5px 11px"')}</div>
+ ${row('compFollow','记忆回访',s.followUp,s.memoryAvailable?'需要记忆总开关、单条授权和有效窗口':'当前没有可用的记忆服务')}
+ ${row('compMotions','动作反馈',s.motions,'仍尊重桌宠的自主互动开关')}</div>
+ <div class="block smallpad"><div class="label">${ic('spark',18)} 频率</div><div class="chips">${[['quiet','轻声 · 每天 1 次'],['medium','适中 · 每天 3 次'],['active','活跃 · 每天 5 次']].map(([k,l])=>btn('compFreq:'+k,l,'chip '+(s.frequency===k?'sel':''))).join('')}</div>
+ <div class="label" style="margin-top:12px">${ic('moon',18)} 暂停</div><div class="chips">${btn('compPause:hour','暂停 1 小时','chip')}${btn('compPause:today','今天不再出现','chip')}${btn('compPause:manual','直到手动恢复','chip')}${paused||muted?btn('compResume','立即恢复','chip sel'):''}</div>
+ ${paused||muted?`<div class="mini tail">${paused?'主动陪伴已暂停。':''}${muted?'今天已静音。':''}原定提醒不受影响。</div>`:''}</div>
+ <div class="block smallpad"><div class="between"><div class="label">${ic('help',18)} 为什么出现</div>${btn('compClearHistory','清除记录','minor')}</div><div class="mini">只记录时间、规则和原因，不记录话题或待办内容。保留 7 天，最多 50 条。</div><div id="compHistory">${(viewdata.history||[]).map(h=>`<div class="lineitem f"><span class="grow">${esc(RULES[h.rule]||h.rule)}<span class="mini">${esc(new Date(h.atUtc).toLocaleString('zh-CN'))} · ${esc({opened:'已点开',closed:'已关闭',timeout:'未理会',snoozed:'稍后再说',muted:'今天安静',preempted:'被提醒打断'}[h.state]||h.state)}</span></span></div>`).join('')||'<div class="mini">最近没有主动互动。</div>'}</div></div>
+ <div class="error" role="alert"></div>`
+}
+function compConfigure(patch,extra={}){
+ return new Promise(res=>{const id=uid();compWait[id]=res;post('companion.configure',{requestId:id,...(patch?{patch}:{}),...extra})}).then(r=>{
+  if(r.ok){comp.settings=r.data;if(page==='companion')render()}else error(r.error?.text||'设置未能保存，请稍后重试。')
+  return r.ok
+ })
+}
+async function loadHistory(){const r=await new Promise(res=>{const id=uid();compWait[id]=res;post('companion.history',{requestId:id})});viewdata.history=r.ok?r.data.items:[];if(page==='companion')render()}
+// ---------- chat with memory: preview, send, extraction ----------
+function buildChat(val){
+ const local=ai.skill==='chat'&&parseQuick(val).kind==='list'
+ const instruction=instructions[ai.skill]||D.custom.find(x=>x.id===ai.skill)?.prompt
+ if(!instruction)return null
+ const messages=[{role:'system',content:instruction}]
+ if(ai.skill==='chat'){
+  for(let i=Math.max(0,ai.log.length-12);i<ai.log.length;i+=2){
+   const me=ai.log[i],last=ai.log[i+1]
+   // Turns that carried references are never replayed: the model may have echoed them.
+   if(last&&!me.local&&!me.usedMemory&&!last.local&&!last.stopped&&!last.error)
+    messages.push({role:'user',content:me.text},{role:'assistant',content:last.text})
+  }
+ }
+ messages.push({role:'user',content:val})
+ return {messages,local,instruction}
+}
+async function requestPreview(val,messages,manual){
+ const r=await memCall('memory.preview',{question:val,project:memProject||null,messages,configVersion:cfgVersion,pageId:caps.pageId,...(manual?{manual}:{})})
+ previewing=false
+ if(!r.ok){preview=null;if(r.error.code!=='disabled')notify(r.error.text,'look');if(page==='ai')aiRender();return}
+ const d=r.data
+ if(d.chooseProject&&d.chooseProject.length){preview={chooseProject:d.chooseProject,messages,question:val};aiRender();return}
+ preview=d.items&&d.items.length?{token:d.token,items:d.items.map(i=>({...i,checked:true})),model:d.model,expiresUtc:d.expiresUtc,messages,question:val}:null
+ if(preview&&(!d.model||!d.model.model))preview.model={base:model.base,model:model.model}
+ aiRender()
+}
+function dispatchChat(val,messages,local,context){
+ ai.choices=null;ai.input=''
+ const reply={text:'',local,source:local?'本机待办':model.model}
+ const me={me:true,text:val,local}
+ if(context){me.usedMemory=true;reply.usedMemory=true}
+ ai.log.push(me,reply)
+ if($('#prompt'))$('#prompt').value=''
+ if(local){
+  const rows=today().filter(t=>!t.done)
+  reply.text=greeting(rows.length?'今天还有 '+rows.length+' 件事。':'今天的待办都完成啦！')+
+   rows.map((t,i)=>'\n'+(i+1)+'. '+(t.due?hm(t.due)+'  ':'')+t.title).join('')
+  aiRender();sendSnapshot();return
+ }
+ busy=uid();aiRender();rest();WZ.think(true);sendSnapshot()
+ post('ai.send',{id:busy,messages,...(context?{memoryContext:context}:{})})
+}
+async function sendAI(){
+ const val=ai.input.trim()
+ if(busy||previewing)return
+ if(!val){$('#prompt')?.focus();return notify('先输入要处理的内容。','look')}
+ const cmd=memoryCommand(val)
+ if(cmd){ai.input='';if($('#prompt'))$('#prompt').value='';if(page==='ai')aiRender();openMemoryCommand(cmd);return}
+ const local=ai.skill==='chat'&&parseQuick(val).kind==='list'
+ if(!local&&!model.model){
+  go('model');notify('先配置模型，返回后可继续发送。','look');return
+ }
+ const built=buildChat(val)
+ if(!built)return notify('请重新选择技能。','look')
+ if(memoryOn()&&ai.skill==='chat'&&!local){
+  previewing=true;aiRender()
+  await requestPreview(val,built.messages,false)
+  if(preview){preview.pending={val,messages:built.messages};aiRender();return}
+ }
+ preview=null
+ dispatchChat(val,built.messages,built.local,null)
+}
+function sendWithMemory(plain){
+ const p=preview
+ if(!p||!p.pending||busy)return
+ if(!plain&&(!p.token||!p.items.some(i=>i.checked)))return notify('至少选择一条记忆，或选择不带记忆发送。','look')
+ const context=plain?null:{v:1,previewToken:p.token,pageId:caps.pageId,selected:p.items.filter(i=>i.checked).map(i=>({id:i.id,version:i.version}))}
+ const {val,messages}=p.pending
+ preview=null
+ dispatchChat(val,messages,false,context)
+}
+function previewMarkup(){
+ const p=preview
+ if(p.chooseProject)return `<div class="review"><div class="between"><b>这条问题涉及多个项目</b><span class="mini">请选择要参考的项目</span></div><div class="chips f wrap">${p.chooseProject.map(t=>btn('memProject:'+t,esc(t),'chip')).join('')}</div><div class="between tail">${btn('memCancelPreview','取消','secondary')}</div></div>`
+ if(p.pick)return `<div class="review"><div class="between"><b>手动选择记忆</b><span class="mini">仅显示允许问答的有效记忆</span></div>${p.pick.length?p.pick.map(i=>`<div class="draftrow"><input type="checkbox" data-pick="${i.id}" aria-label="选择记忆"><textarea readonly>${esc(i.topic?i.topic+' · ':'')}${esc(i.text)}</textarea></div>`).join(''):'<div class="mini">没有可用于问答的记忆。</div>'}<div class="between tail">${btn('memCancelPreview','取消','secondary')}${btn('memPickGo','预览所选','primary')}</div></div>`
+ return `<div class="review"><div class="between"><b>发送前确认</b><span class="mini">${esc(p.model?.base||'')} · ${esc(p.model?.model||'')}</span></div>
+ <div class="mini">以下是即将发往模型的参考资料，可以逐条取消。历史对话按现有规则附带。</div>
+ ${p.items.map((i,n)=>`<div class="draftrow"><input type="checkbox" data-preview="${n}" ${i.checked?'checked':''} aria-label="附带记忆 ${n+1}"><textarea readonly data-previewtext="${n}">${esc(i.topic?'['+i.topic+(i.field?' · '+i.field:'')+'] ':'')}${esc(i.text)}\n（${esc(i.reason)}）</textarea></div>`).join('')}
+ <div class="between f wrap"><span class="mini">${ic('lock',13)}仅发送勾选的内容</span>${btn('memCancelPreview','取消','secondary')}${btn('memSendPlain','不带记忆发送','secondary')}${btn('memSend','附带所选发送','primary')}</div></div>`
+}
+function extractMarkup(){
+ const e=extract
+ if(!e)return ''
+ if(e.selecting){
+  const mine=ai.log.map((m,i)=>m.me&&!m.local&&!m.usedMemory?i:-1).filter(i=>i>=0)
+  return `<div class="review"><div class="between"><b>提取记忆</b><span class="mini">勾选最多 6 条自己的消息 · ${esc(model.model||'')}</span></div>
+  ${mine.length?mine.map(i=>`<div class="draftrow"><input type="checkbox" data-extract="${i}" ${e.chosen.includes(i)?'checked':''} ${e.chosen.length>=6&&!e.chosen.includes(i)?'disabled':''} aria-label="选择消息"><textarea readonly>${esc(ai.log[i].text)}</textarea></div>`).join(''):'<div class="mini">还没有可选择的消息。</div>'}
+  <div class="mini">只提取你明确陈述的内容，结果需要逐条确认后才会保存。</div>
+  <div class="between tail">${btn('extractCancel','取消','secondary')}${btn('extractGo',ic('spark',15)+'发送并提取','primary')}</div></div>`
+ }
+ if(e.busy)return `<div class="review"><b>正在提取…</b><div class="mini">只发送勾选的消息和固定提取指令。</div></div>`
+ return `<div class="review"><div class="between"><b>记忆候选</b><span class="mini">默认不选，请核对后保存</span></div>
+ ${e.candidates.length?e.candidates.map((c,n)=>`<div class="draftrow"><input type="checkbox" data-candidate="${n}" ${c.checked?'checked':''} aria-label="选择候选 ${n+1}"><textarea data-candidatetext="${n}" rows="${c.item.text.length>21?2:1}">${esc(c.item.text)}</textarea></div><div class="mini" style="margin:-4px 0 6px 24px">原句 ${c.sourceIndex+1}：「${esc(c.quote)}」 · ${esc(KINDS[c.item.kind]||c.item.kind)}${c.item.topic?' · '+esc(c.item.topic):''}</div>`).join(''):'<div class="mini">没有识别到可以保存的明确事实。可以手动保存。</div>'}
+ ${e.rejected?`<div class="mini">已忽略 ${e.rejected} 条格式不符或包含敏感信息的候选。</div>`:''}
+ <div class="between tail">${btn('extractCancel','放弃','secondary')}${btn('extractSave','保存所选（'+e.candidates.filter(c=>c.checked).length+'）','primary','id="extractSave"')}</div></div>`
+}
+async function extractGo(){
+ const e=extract
+ if(!e||!e.chosen.length)return notify('先勾选自己的消息。','look')
+ const messages=e.chosen.map(i=>({content:ai.log[i].text}))
+ if(messages.reduce((n,m)=>n+m.content.length,0)>6000)return notify('选中的原文合计超过 6000 个字符，请缩小选择。','look')
+ e.busy=true;aiRender()
+ const r=await memCall('memory.extract',{messages,configVersion:cfgVersion})
+ e.busy=false
+ if(!r.ok){extract=null;notify(r.error.text,'look');aiRender();return}
+ e.candidates=(r.data.candidates||[]).map(c=>({...c,checked:false}));e.rejected=r.data.rejected;e.selecting=false
+ aiRender()
+}
+async function extractSave(){
+ const e=extract
+ const chosen=e.candidates.filter(c=>c.checked&&c.item.text.trim())
+ if(!chosen.length)return notify('至少选一条候选。','look')
+ let saved=0,conflicts=0
+ for(const c of chosen){
+  const r=await memCall('memory.save',{draft:{text:c.item.text.trim(),kind:c.item.kind,topic:c.item.topic,field:c.item.field,tags:c.item.tags||[],allowChat:false,source:'extracted'}})
+  if(r.ok&&!r.data.conflict)saved++;else conflicts++
+ }
+ extract=null;aiRender()
+ notify(saved?`已保存 ${saved} 条记忆${conflicts?`，${conflicts} 条需要处理冲突`:''}。`:conflicts?'候选与已有记忆冲突，请在记忆管理中处理。':'没有保存任何记忆。',saved?'yay':'look')
+}
+function rememberMessage(index){
+ const m=ai.log[index]
+ if(!m)return
+ go('memoryItem',{draft:{text:m.text.slice(0,500),source:m.me?'userMessage':'assistantMessage'}})
+}
+
 document.addEventListener('click',e=>{
  let el=e.target.closest('[data-a]')
  if(el){trigger(el.dataset.a,el);return}
@@ -996,6 +1316,14 @@ document.addEventListener('input',e=>{
  let el=e.target
  if(el.id==='quick'){draft=el.value;quickHint()}
  if(el.id==='prompt')ai.input=el.value
+ if(el.id==='memQ'&&page==='memory'){mem.filters.q=el.value.trim();loadMemory()}
+ if(el.id==='memKind'&&page==='memory'){mem.filters.kind=el.value;loadMemory()}
+ if(el.dataset.preview!==undefined&&preview?.items?.[+el.dataset.preview])preview.items[+el.dataset.preview].checked=el.checked
+ if(el.dataset.extract!==undefined&&extract){const i=+el.dataset.extract;extract.chosen=el.checked?[...extract.chosen,i].sort((a,b)=>a-b):extract.chosen.filter(x=>x!==i);aiRender()}
+ if(el.dataset.candidate!==undefined&&extract?.candidates?.[+el.dataset.candidate])extract.candidates[+el.dataset.candidate].checked=el.checked
+ if(el.dataset.candidatetext!==undefined&&extract?.candidates?.[+el.dataset.candidatetext])extract.candidates[+el.dataset.candidatetext].item.text=el.value
+ if(el.dataset.wrap!==undefined&&viewdata.rows?.[+el.dataset.wrap])viewdata.rows[+el.dataset.wrap].checked=el.checked
+ if(el.dataset.wraptext!==undefined&&viewdata.rows?.[+el.dataset.wraptext])viewdata.rows[+el.dataset.wraptext].title=el.value
  if(el.id==='minutes'&&Number.isInteger(+el.value)&&+el.value<=180&&+el.value>0){D.minutes=+el.value;paintTimer();$$('.chip').forEach(b=>b.classList.toggle('sel',b.dataset.a==='minutes:'+el.value))}
  if(el.dataset.idx!==undefined&&ai.choices){
  let row=ai.choices.rows[Number(el.dataset.idx)]
@@ -1005,6 +1333,7 @@ document.addEventListener('input',e=>{
  }
 })
 document.addEventListener('change',e=>{
+ if(e.target.id==='memKind'&&page==='memory'){mem.filters.kind=e.target.value;loadMemory()}
  if(e.target.id==='provider'){
 
   const i=e.target.selectedIndex
@@ -1037,16 +1366,20 @@ bridge.addEventListener('message',({data:m})=>{
   if(!warned&&m.hotkey===false){warned=true;notify('Alt + W 被占用，请双击旺仔打开。','look')}
   if(m.page==='address'){if(!addressBox.open)openAddress();return}
   if(m.page==='focus'&&page!=='focus')go('focus')
+  if(m.page==='today'){tab='today';go('home');return}
+  if(['completed','wrapUp','break'].includes(m.page)){go(m.page);return}
+  if(m.page==='followUp'&&m.id){openMemoryFollow(m.id);return}
   if(m.page==='alert'&&alert){if(addressBox.open)addressBox.close();$('#alert').classList.add('shown');$('[data-a="finish"]')?.focus();return}
   if(!addressBox.open&&!alert){
    if(page==='home')$('#quick')?.focus()
    if(page==='ai')$('#prompt')?.focus()
   }
   break
- case 'tick':tick();break
+ case 'tick':tick();if(m.seq!==undefined&&m.seq!==null)sendSnapshot(m.seq);break
  case 'model.config':{
   const previous=model
   model={...m.config,name:m.config.name||'未配置'}
+  if(typeof m.configVersion==='number')cfgVersion=m.configVersion
   if(m.saved){
    if(previous.base!==model.base||previous.model!==model.model){
     abort()
@@ -1064,6 +1397,11 @@ bridge.addEventListener('message',({data:m})=>{
   }
   break
  case 'ai.delta':case 'ai.done':case 'ai.error':receiveAI(m);break
+ case 'office.capabilities':caps={memory:+m.memory||0,companion:+m.companion||0,pageId:String(m.pageId||'')};if(page==='settings'||page==='home')render();break
+ case 'memory.result':{const wait=memWait[m.requestId];delete memWait[m.requestId];wait?.(m);break}
+ case 'memory.changed':if(preview&&(m.all||!(m.ids||[]).length||m.ids.some(id=>preview.items?.some(i=>i.id===id))))preview=null;if(page==='memory')loadMemory();else if(page==='ai')aiRender();break
+ case 'companion.init':comp.settings=m.settings||null;if(page==='companion'||page==='settings')render();sendSnapshot();break
+ case 'companion.result':{const wait=compWait[m.requestId];delete compWait[m.requestId];wait?.(m);break}
  }
 })
 render()

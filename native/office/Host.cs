@@ -27,6 +27,16 @@ namespace Wangzai.Office
         [DllImport("user32.dll")] private static extern bool ReleaseCapture();
         [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern bool WTSRegisterSessionNotification(IntPtr hwnd, int flags);
+        [DllImport("user32.dll")] private static extern bool WTSUnRegisterSessionNotification(IntPtr hwnd);
+        [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
+        [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput info);
+        [StructLayout(LayoutKind.Sequential)] private struct LastInput { public uint Size; public uint Time; }
+        [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size; public Rect Monitor, Work; public uint Flags; }
+        [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
+        [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+        private const int WtsChange = 0x02B1, PowerBroadcast = 0x0218;
 
         private readonly IntPtr parent;
         private readonly bool test;
@@ -38,13 +48,18 @@ namespace Wangzai.Office
             Text = "旺仔正在准备办公浮窗…", Padding = new Padding(25)
         };
         private readonly ModelBridge model;
+        private MemoryService memory;
+        private CompanionCoordinator companion;
         private ReminderBalloon balloon, focus;
         private bool pinned;
-        private string progress = "";
-        private JObject pending, reminder;
+        private string progress = "", pageId = "";
+        private JObject pending, reminder, officeSnapshot;
         private uint parentPid;
-        private int ticks;
-        private bool started, registered, ready, closing, failed;
+        private int ticks, tickSeq, petBits = 0x40;
+        private long lastSnapshotId;
+        private bool started, registered, ready, closing, failed, locked, suspended;
+        private DateTime petUtc, snapshotUtc, stableUtc, lastExpireUtc;
+        private DateTime? lastInteractionUtc;
         public int ExitCode { get; private set; }
 
         internal OfficeWindow(IntPtr hwnd, bool smoke)
@@ -64,14 +79,102 @@ namespace Wangzai.Office
             Controls.Add(status);
             status.BringToFront();
             status.Click += (s, e) => Hide();
-            model = new ModelBridge(Post, test ? Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "test.dat") : null);
+            string scratch = test ? Path.Combine(Path.GetTempPath(), "Wangzai-Test-" + Guid.NewGuid().ToString("N")) : null;
+            model = new ModelBridge(Post, scratch == null ? null : Path.Combine(scratch, "test.dat"));
+            memory = new MemoryService(Post, new MemoryStore(scratch == null ? null : Path.Combine(scratch, MemoryStore.FileName),
+                scratch == null ? null : (bytes => bytes), scratch == null ? null : (bytes => bytes)),
+                () => model.Version, model.Setting, messages => model.Ask(messages), OpenMemory, running => model.Revoke(running));
+            model.Memory = memory;
+            companion = new CompanionCoordinator(new CompanionStore(scratch == null ? null : Path.Combine(scratch, CompanionStore.FileName),
+                scratch == null ? null : (bytes => bytes), scratch == null ? null : (bytes => bytes)),
+                memory, () => memory.Available, CompanionInput, Motion, OpenTarget, form => Position(form, 300, 124, 17));
             Deactivate += (s, e) => { if (!test && !closing && !pinned && Visible) Hide(); };
             VisibleChanged += (s, e) =>
             {
                 if (closing || test) return;
-                if (!Visible && reminder != null) Remind(reminder);
+                if (Visible) companion.Withdraw();
+                else if (reminder != null) Remind(reminder);
                 else UpdateFocus();
             };
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (!test) WTSRegisterSessionNotification(Handle, 0);
+        }
+
+        private bool OpenMemory(Guid item)
+        {
+            if (!ready || closing) return false;
+            Open("followUp", item.ToString("D"));
+            return true;
+        }
+
+        private void Motion(int code)
+        {
+            if (!test && code >= 1 && code <= 3) PostMessage(parent, ToPet, (IntPtr)code, Handle);
+        }
+
+        private void OpenTarget(string target)
+        {
+            lastInteractionUtc = DateTime.UtcNow;
+            if (target != "followUp") Open(target);
+        }
+
+        // Everything the scheduler may know about the desk. No task titles or chat content.
+        private CompanionInput CompanionInput()
+        {
+            if (!ready || officeSnapshot == null || closing) return null;
+            var snapshot = officeSnapshot;
+            DateTime now = DateTime.UtcNow;
+            string next = snapshot["nextAlertUtc"]?.Type == JTokenType.String ? (string)snapshot["nextAlertUtc"] : null;
+            DateTime nextAlert = DateTime.MinValue;
+            if (next != null) DateTime.TryParse(next, null, System.Globalization.DateTimeStyles.RoundtripKind, out nextAlert);
+            return new CompanionInput {
+                NowUtc = now, LocalNow = DateTime.Now, ReadyUtc = stableUtc, SnapshotUtc = snapshotUtc, PetUtc = petUtc,
+                CompletedToday = snapshot["completedToday"]?.Type == JTokenType.Integer ? (int)snapshot["completedToday"] : 0,
+                AlertCount = snapshot["alertCount"]?.Type == JTokenType.Integer ? (int)snapshot["alertCount"] : 0,
+                Focus = snapshot["focus"]?.Type == JTokenType.String ? (string)snapshot["focus"] : "none",
+                NextAlertUtc = nextAlert == DateTime.MinValue ? (DateTime?)null : nextAlert.ToUniversalTime(),
+                ModelBusy = model.Busy || snapshot["modelBusy"]?.Type == JTokenType.Boolean && (bool)snapshot["modelBusy"],
+                MoveReminder = snapshot["moveReminderEnabled"]?.Type == JTokenType.Boolean && (bool)snapshot["moveReminderEnabled"],
+                PanelVisible = Visible, PetBits = petBits, Locked = locked, Suspended = suspended,
+                Presentation = Presenting(), Fullscreen = ForegroundFullscreen(), MemoryEnabled = memory.Enabled,
+                Idle = IdleAllowed() ? (TimeSpan?)IdleTime() : null, LastPetInteractionUtc = lastInteractionUtc,
+                Due = memory.ListDue(now)
+            };
+        }
+
+        private bool IdleAllowed()
+        {
+            return companion != null && companion.Enabled && companion.IdleAllowed;
+        }
+
+        private TimeSpan IdleTime()
+        {
+            var info = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+            if (!GetLastInputInfo(ref info)) return TimeSpan.Zero;
+            return TimeSpan.FromMilliseconds(unchecked(Environment.TickCount - (int)info.Time));
+        }
+
+        private static bool Presenting()
+        {
+            int state;
+            try { return SHQueryUserNotificationState(out state) == 0 && state >= 2 && state <= 4; }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+
+        private static bool ForegroundFullscreen()
+        {
+            IntPtr front = GetForegroundWindow();
+            if (front == IntPtr.Zero) return false;
+            var bounds = new Rect();
+            if (!GetWindowRect(front, out bounds)) return false;
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            return GetMonitorInfo(MonitorFromWindow(front, 2), ref info) &&
+                bounds.Left <= info.Monitor.Left + 2 && bounds.Top <= info.Monitor.Top + 2 &&
+                bounds.Right >= info.Monitor.Right - 2 && bounds.Bottom >= info.Monitor.Bottom - 2;
         }
 
         internal bool Start()
@@ -103,7 +206,14 @@ namespace Wangzai.Office
                 return;
             }
             // An absolute-time check also runs while Chromium throttles hidden pages.
-            if (ready) Post(new JObject { ["type"] = "tick" });
+            if (ready)
+            {
+                var tick = new JObject { ["type"] = "tick" };
+                if (companion.Enabled) tick["seq"] = ++tickSeq;
+                Post(tick);
+                companion.Tick();
+                if ((DateTime.UtcNow - lastExpireUtc).TotalHours >= 24) { lastExpireUtc = DateTime.UtcNow; memory.Expire(); }
+            }
             else if (!failed && ++ticks == 30) Fail("办公浮窗加载超时，请重启旺仔。");
         }
 
@@ -223,12 +333,22 @@ namespace Wangzai.Office
                 ready = true;
                 Text = "旺仔 · 快捷办公";
                 status.Visible = false;
+                stableUtc = DateTime.UtcNow;
+                officeSnapshot = null;
+                lastSnapshotId = 0;
+                companion.Withdraw();
+                pageId = Guid.NewGuid().ToString("N");
+                memory.Ready(pageId);
+                Post(new JObject { ["type"] = "office.capabilities", ["v"] = 1, ["memory"] = 1, ["companion"] = 1, ["pageId"] = pageId });
+                Post(new JObject { ["type"] = "companion.init", ["v"] = 1, ["settings"] = companion.Summary() });
                 if (pending != null) { Post(pending); pending = null; }
                 if (Visible) browser.Focus();
                 if (test) BeginInvoke((Action)CheckPage);
                 return;
             }
             if (!ready) return;
+            if (type.StartsWith("memory.", StringComparison.Ordinal)) { memory.Handle(msg); return; }
+            if (type.StartsWith("companion.", StringComparison.Ordinal)) { Companion(msg); return; }
             switch (type)
             {
                 case "hide": Hide(); break;
@@ -250,10 +370,12 @@ namespace Wangzai.Office
                     string time = msg["text"]?.ToString();
                     bool paused = msg["paused"]?.Type == JTokenType.Boolean && (bool)msg["paused"];
                     progress = string.IsNullOrWhiteSpace(time) ? "" : (paused ? "已暂停  " : "专注  ") + time;
+                    if (!string.IsNullOrEmpty(progress)) companion.Withdraw();
                     UpdateFocus();
                     break;
                 case "notify":
                     reminder = msg;
+                    companion.Withdraw();
                     if (!Visible && !test) Remind(msg);
                     break;
                 case "notify.clear":
@@ -280,8 +402,71 @@ namespace Wangzai.Office
             if (!closing) Shutdown();
         }
 
+        private void Companion(JObject msg)
+        {
+            string type = (string)msg["type"];
+            if (type == "companion.snapshot")
+            {
+                long snapshotId = msg["snapshotId"]?.Type == JTokenType.Integer ? (long)msg["snapshotId"] : 0;
+                if ((string)msg["pageId"] != pageId || snapshotId <= lastSnapshotId ||
+                    msg["seq"]?.Type == JTokenType.Integer && (int)msg["seq"] != tickSeq) return;
+                lastSnapshotId = snapshotId;
+                var next = new JObject { ["focus"] = msg["focus"]?.Type == JTokenType.String ? (string)msg["focus"] : "none" };
+                foreach (string key in new[] { "alertCount", "completedToday" })
+                    if (msg[key]?.Type == JTokenType.Integer) next[key] = (int)msg[key];
+                foreach (string key in new[] { "modelBusy", "moveReminderEnabled" })
+                    if (msg[key]?.Type == JTokenType.Boolean) next[key] = (bool)msg[key];
+                if (msg["nextAlertUtc"]?.Type == JTokenType.String) next["nextAlertUtc"] = (string)msg["nextAlertUtc"];
+                officeSnapshot = next;
+                snapshotUtc = DateTime.UtcNow;
+                return;
+            }
+            JObject result;
+            try
+            {
+                if (type == "companion.feedback")
+                {
+                    companion.Respond(msg["deliveryId"]?.ToString(), msg["action"]?.ToString());
+                    return;
+                }
+                if (type == "companion.history") result = companion.History();
+                else if (type == "companion.configure") result = companion.Configure(msg);
+                else return;
+                result = new JObject { ["type"] = "companion.result", ["requestId"] = msg["requestId"], ["ok"] = true, ["data"] = result };
+            }
+            catch (MemoryException e)
+            {
+                result = new JObject { ["type"] = "companion.result", ["requestId"] = msg["requestId"], ["ok"] = false,
+                    ["error"] = new JObject { ["code"] = e.Code, ["text"] = e.Message } };
+            }
+            Post(result);
+            if (type == "companion.configure")
+                Post(new JObject { ["type"] = "companion.init", ["v"] = 1, ["settings"] = companion.Summary() });
+        }
+
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == WtsChange && started && !closing)
+            {
+                int reason = (int)m.WParam.ToInt64();
+                // WTS_SESSION_LOCK / LOGOFF / console and remote disconnect lock; UNLOCK / LOGON / connects resume.
+                if (reason == 0x7 || reason == 0x6 || reason == 0x2 || reason == 0x4) { locked = true; companion.Withdraw(); }
+                else if (reason == 0x8 || reason == 0x5 || reason == 0x1 || reason == 0x3) { locked = false; stableUtc = DateTime.UtcNow; officeSnapshot = null; }
+                return;
+            }
+            if (m.Msg == PowerBroadcast && started && !closing)
+            {
+                int reason = (int)m.WParam.ToInt64();
+                if (reason == 0x4) { suspended = true; companion.Withdraw(); }
+                else if (reason == 0x12 || reason == 0x7) { suspended = false; stableUtc = DateTime.UtcNow; officeSnapshot = null; }
+                return;
+            }
+            if (started && !closing && m.Msg == FromPet && (unchecked((int)m.WParam.ToInt64()) & 0x40) != 0)
+            {
+                petBits = unchecked((int)m.WParam.ToInt64()) & 0x3F;
+                petUtc = DateTime.UtcNow;
+                return;
+            }
             if (started && !closing && (m.Msg == FromPet || (m.Msg == Hotkey && m.WParam == (IntPtr)1)))
             {
                 int cmd = m.Msg == Hotkey ? 1 : unchecked((int)m.WParam.ToInt64());
@@ -297,6 +482,8 @@ namespace Wangzai.Office
         private void Open(string page, JToken id = null)
         {
             balloon?.Hide();
+            lastInteractionUtc = DateTime.UtcNow;
+            if (companion != null) companion.Withdraw();
             if (!Visible)
             {
                 Position(this, 474, 606, 23);
@@ -310,6 +497,7 @@ namespace Wangzai.Office
 
         private void Remind(JObject msg)
         {
+            companion.Withdraw();
             focus?.Hide();
             if (balloon == null) balloon = new ReminderBalloon();
             Position(balloon, 312, 114, 17);
@@ -372,7 +560,10 @@ namespace Wangzai.Office
             closing = true;
             timer.Dispose();
             if (registered) UnregisterHotKey(Handle, 1);
+            if (!test && IsHandleCreated) WTSUnRegisterSessionNotification(Handle);
+            companion.Dispose();
             model.Dispose();
+            memory.Dispose();
             balloon?.Dispose();
             focus?.Dispose();
             base.OnFormClosing(e);
