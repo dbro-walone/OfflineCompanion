@@ -498,6 +498,8 @@ namespace Wangzai.Office
             {
                 var expired = new HashSet<Guid>();
                 var cancelled = new List<Guid>();
+                // Nothing to remove means no write: an untouched or disabled store never creates a file.
+                if (!store.Read(work => work.Items.Any(i => !i.Usable(DateTime.UtcNow)))) return;
                 store.Transact(work => {
                     foreach (MemoryItem item in work.Items.Where(i => !i.Usable(DateTime.UtcNow)).ToList())
                     {

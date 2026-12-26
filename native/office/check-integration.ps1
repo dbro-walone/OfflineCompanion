@@ -53,7 +53,11 @@ try {
     }
     [uint32]$officePid=0
     [void][DeskWindows]::GetWindowThreadProcessId($panel,[ref]$officePid)
-    if (!$officePid -or $officePid -eq $pet.Id -or [DeskWindows]::IsWindowVisible($panel)) { throw 'Office must start separately and hidden' }
+    $visible = $panel -ne [IntPtr]::Zero -and [DeskWindows]::IsWindowVisible($panel)
+    if (!$officePid -or $officePid -eq $pet.Id -or $visible) {
+        $helpers = @(Get-Process -Name 'Wangzai.Office' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id):$($_.HasExited)" })
+        throw "Office must start separately and hidden (panel=$panel pid=$officePid pet=$($pet.Id) visible=$visible overlay=$overlay owner=$owner helpers=$($helpers -join ','))"
+    }
     # Hold explicit query handles before the parent requests shutdown. Looking
     # up Office by PID after it exits may yield a null ExitCode in PowerShell.
     $officeHandle = [DeskWindows]::Track($officePid)
