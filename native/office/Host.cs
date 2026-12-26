@@ -2,7 +2,6 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -178,22 +177,11 @@ namespace Wangzai.Office
                 bounds.Right >= info.Monitor.Right - 2 && bounds.Bottom >= info.Monitor.Bottom - 2;
         }
 
-        // A hidden helper must not sit on an invisible modal error dialog. Record the
-        // failure and let the pet report that the office window is unavailable.
-        private void OnUnhandled(object sender, System.Threading.ThreadExceptionEventArgs e)
-        {
-            Exception ex = e.Exception?.GetBaseException() ?? new Exception("unknown");
-            Diagnose("ui error: " + ex.GetType().Name + ": " + ex.Message + " @ " + (ex.StackTrace ?? "").Split('\n').FirstOrDefault()?.Trim());
-            ExitCode = 1;
-            Shutdown();
-        }
-
         internal bool Start()
         {
             if (!test && GetWindowThreadProcessId(parent, out parentPid) == 0) return false;
             IntPtr window = Handle;
             started = true;
-            Application.ThreadException += OnUnhandled;
             if (!test)
             {
                 registered = RegisterHotKey(window, 1, 0x4001, (uint)Keys.W); // Alt + W, no repeats
@@ -302,16 +290,25 @@ namespace Wangzai.Office
         }
 
         // Only failure reasons are recorded here; never page content, prompts or keys.
-        private void Diagnose(string message)
+        internal static void Diagnose(string message)
         {
             try
             {
-                string folder = Path.Combine(test ? Path.Combine(Path.GetTempPath(), "Wangzai-Test") : Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Wangzai", "Office"), "Diagnostics");
+                string folder = Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Wangzai", "Office"), "Diagnostics");
                 Directory.CreateDirectory(folder);
+                if (File.Exists(Path.Combine(folder, "host.log")) && new FileInfo(Path.Combine(folder, "host.log")).Length > 65536) File.Delete(Path.Combine(folder, "host.log"));
                 File.AppendAllText(Path.Combine(folder, "host.log"), DateTime.UtcNow.ToString("o") + " " + message.Split('\n')[0] + Environment.NewLine);
             }
             catch (Exception) { }
+        }
+
+        // Any unhandled failure in the hidden helper is recorded and ends the process
+        // instead of blocking on an invisible dialog; the pet then reports it unavailable.
+        internal static void Report(Exception ex)
+        {
+            Exception root = ex?.GetBaseException() ?? new Exception("unknown");
+            Diagnose("host error: " + root.GetType().Name + ": " + root.Message + " @ " + (root.StackTrace ?? "").Split('\n').FirstOrDefault()?.Trim());
+            Environment.Exit(1);
         }
 
         private void Fail(string message)

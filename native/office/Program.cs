@@ -30,6 +30,8 @@ namespace Wangzai.Office
             catch (EntryPointNotFoundException) { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => OfficeWindow.Report(e.ExceptionObject as Exception);
+            Application.ThreadException += (s, e) => OfficeWindow.Report(e.Exception);
             using (var host = new OfficeWindow(new IntPtr(owner), test))
             using (var context = new ApplicationContext())
             {
