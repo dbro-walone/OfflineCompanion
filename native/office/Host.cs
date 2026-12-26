@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -177,11 +178,22 @@ namespace Wangzai.Office
                 bounds.Right >= info.Monitor.Right - 2 && bounds.Bottom >= info.Monitor.Bottom - 2;
         }
 
+        // A hidden helper must not sit on an invisible modal error dialog. Record the
+        // failure and let the pet report that the office window is unavailable.
+        private void OnUnhandled(object sender, System.Threading.ThreadExceptionEventArgs e)
+        {
+            Exception ex = e.Exception?.GetBaseException() ?? new Exception("unknown");
+            Diagnose("ui error: " + ex.GetType().Name + ": " + ex.Message + " @ " + (ex.StackTrace ?? "").Split('\n').FirstOrDefault()?.Trim());
+            ExitCode = 1;
+            Shutdown();
+        }
+
         internal bool Start()
         {
             if (!test && GetWindowThreadProcessId(parent, out parentPid) == 0) return false;
             IntPtr window = Handle;
             started = true;
+            Application.ThreadException += OnUnhandled;
             if (!test)
             {
                 registered = RegisterHotKey(window, 1, 0x4001, (uint)Keys.W); // Alt + W, no repeats
