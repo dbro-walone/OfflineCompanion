@@ -289,9 +289,23 @@ namespace Wangzai.Office
             }
         }
 
+        // Only failure reasons are recorded here; never page content, prompts or keys.
+        private void Diagnose(string message)
+        {
+            try
+            {
+                string folder = Path.Combine(test ? Path.Combine(Path.GetTempPath(), "Wangzai-Test") : Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Wangzai", "Office"), "Diagnostics");
+                Directory.CreateDirectory(folder);
+                File.AppendAllText(Path.Combine(folder, "host.log"), DateTime.UtcNow.ToString("o") + " " + message.Split('\n')[0] + Environment.NewLine);
+            }
+            catch (Exception) { }
+        }
+
         private void Fail(string message)
         {
             if (closing || failed) return;
+            Diagnose("load failed: " + message);
             failed = true;
             ready = false;
             status.Text = message + "\r\n\r\n点击此处收起";
@@ -332,6 +346,7 @@ namespace Wangzai.Office
             {
                 ready = true;
                 Text = "旺仔 · 快捷办公";
+                Diagnose("page ready");
                 status.Visible = false;
                 stableUtc = DateTime.UtcNow;
                 officeSnapshot = null;

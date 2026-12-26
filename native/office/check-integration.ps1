@@ -25,6 +25,18 @@ public static class DeskWindows {
     public static IntPtr ByClass(string cls) { return FindWindow(cls,null); }
     public static IntPtr ByTitle(string title) { return FindWindow(null,title); }
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
+    private delegate bool EnumProc(IntPtr hwnd, IntPtr arg);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc callback, IntPtr arg);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr w, System.Text.StringBuilder text, int max);
+    public static string WindowsOf(uint pid) {
+        var list = new System.Text.StringBuilder();
+        EnumWindows((h, a) => {
+            uint owner; GetWindowThreadProcessId(h, out owner);
+            if (owner == pid) { var t = new System.Text.StringBuilder(128); GetWindowText(h, t, 128); list.Append(h).Append(':').Append(t).Append(':').Append(IsWindowVisible(h) ? "visible" : "hidden").Append(';'); }
+            return true;
+        }, IntPtr.Zero);
+        return list.ToString();
+    }
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w,int msg,IntPtr wp,IntPtr lp);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w,out uint pid);
 }
@@ -56,7 +68,9 @@ try {
     $visible = $panel -ne [IntPtr]::Zero -and [DeskWindows]::IsWindowVisible($panel)
     if (!$officePid -or $officePid -eq $pet.Id -or $visible) {
         $helpers = @(Get-Process -Name 'Wangzai.Office' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id):$($_.HasExited)" })
-        throw "Office must start separately and hidden (panel=$panel pid=$officePid pet=$($pet.Id) visible=$visible overlay=$overlay owner=$owner helpers=$($helpers -join ','))"
+        $log = Join-Path $env:LOCALAPPDATA 'Wangzai\Office\Diagnostics\host.log'
+        $windows = @($helpers | ForEach-Object { [DeskWindows]::WindowsOf([uint32]($_.Split(':')[0])) }) -join ' '
+        throw "Office must start separately and hidden (panel=$panel pid=$officePid pet=$($pet.Id) visible=$visible overlay=$overlay owner=$owner helpers=$($helpers -join ',') windows=$windows log=$(if (Test-Path $log) { (Get-Content $log -Raw) -replace '\r?\n', ' | ' } else { 'none' }))"
     }
     # Hold explicit query handles before the parent requests shutdown. Looking
     # up Office by PID after it exits may yield a null ExitCode in PowerShell.
