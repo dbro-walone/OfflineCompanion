@@ -29,8 +29,8 @@ namespace Wangzai.Office
         [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll")] private static extern bool WTSRegisterSessionNotification(IntPtr hwnd, int flags);
-        [DllImport("user32.dll")] private static extern bool WTSUnRegisterSessionNotification(IntPtr hwnd);
+        [DllImport("wtsapi32.dll")] private static extern bool WTSRegisterSessionNotification(IntPtr hwnd, int flags);
+        [DllImport("wtsapi32.dll")] private static extern bool WTSUnRegisterSessionNotification(IntPtr hwnd);
         [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
         [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput info);
         [StructLayout(LayoutKind.Sequential)] private struct LastInput { public uint Size; public uint Time; }
@@ -102,7 +102,8 @@ namespace Wangzai.Office
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            if (!test) WTSRegisterSessionNotification(Handle, 0);
+            try { if (!test) WTSRegisterSessionNotification(Handle, 0); }
+            catch (EntryPointNotFoundException) { }
         }
 
         private bool OpenMemory(Guid item)
@@ -585,7 +586,7 @@ namespace Wangzai.Office
             closing = true;
             timer.Dispose();
             if (registered) UnregisterHotKey(Handle, 1);
-            if (!test && IsHandleCreated) WTSUnRegisterSessionNotification(Handle);
+            try { if (!test && IsHandleCreated) WTSUnRegisterSessionNotification(Handle); } catch (EntryPointNotFoundException) { }
             companion.Dispose();
             model.Dispose();
             memory.Dispose();
