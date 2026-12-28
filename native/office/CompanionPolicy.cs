@@ -93,7 +93,9 @@ namespace Wangzai.Office
             public double UseSeconds;
             public DateTime LastSampleUtc;
             public bool Sampling;
-            public string Segment = "";
+            public string Segment = "", ProgressDay = "";
+            public DateTime? BreakAtUtc;
+            public bool WorkBusy;
             public int BaselineCompleted = -1;
             public DateTime? ReturnAtUtc, MilestoneAtUtc;
             public bool Away;
@@ -185,32 +187,62 @@ namespace Wangzai.Office
             var live = Live;
             if (input.LastPetInteractionUtc != null && (live.LastInteractionUtc == null || input.LastPetInteractionUtc > live.LastInteractionUtc))
                 live.LastInteractionUtc = input.LastPetInteractionUtc;
+            // Observe transitions even when another candidate wins or display is blocked.
+            string today = input.LocalNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (!state.Settings.Enabled || !state.Settings.Progress || live.ProgressDay != today)
+            {
+                live.ProgressDay = today;
+                live.BaselineCompleted = -1;
+                live.MilestoneAtUtc = null;
+            }
+            if (state.Settings.Enabled && state.Settings.Progress)
+            {
+                if (live.BaselineCompleted >= 0 && live.BaselineCompleted < 3 && input.CompletedToday >= 3)
+                    live.MilestoneAtUtc = input.NowUtc;
+                if (input.CompletedToday < 3) live.MilestoneAtUtc = null;
+                live.BaselineCompleted = input.CompletedToday;
+            }
             bool present = Present(state, input, false);
             if (present) { if (live.PresentSinceUtc == null) live.PresentSinceUtc = input.NowUtc; }
             else live.PresentSinceUtc = null;
-            if (!state.Settings.Enabled || !state.Settings.IdleAllowed)
+            if (!state.Settings.Enabled || !state.Settings.IdleAllowed || input.Locked || input.Suspended || input.Idle == null)
             {
-                live.UseSeconds = 0; live.Sampling = false; live.Away = false; live.ReturnAtUtc = null;
+                ResetBreak();
+                live.Away = false;
+                live.ReturnAtUtc = null;
+                if (state.Settings.IdleAllowed) live.PresentSinceUtc = null;
                 return;
             }
-            if (input.Locked || input.Suspended || input.Idle == null) { live.UseSeconds = 0; live.Sampling = false; live.Away = false; return; }
             double idle = input.Idle.Value.TotalSeconds;
-            if (!live.Sampling || (input.NowUtc - live.LastSampleUtc).TotalSeconds > 30)
+            double gap = (input.NowUtc - live.LastSampleUtc).TotalSeconds;
+            if (!state.Settings.Break || idle >= 300 || gap > 30 || gap < 0) ResetBreak();
+            if (state.Settings.Break && idle < 300)
             {
-                live.Sampling = true; live.LastSampleUtc = input.NowUtc; live.UseSeconds = 0;
+                if (!live.Sampling) { live.Sampling = true; live.LastSampleUtc = input.NowUtc; }
+                else if (gap >= 15)
+                {
+                    live.LastSampleUtc = input.NowUtc;
+                    if (idle < 120)
+                    {
+                        if (live.UseSeconds == 0) live.Segment = Guid.NewGuid().ToString("N");
+                        live.UseSeconds += Math.Min(gap, 15);
+                        if (live.BreakAtUtc == null && live.UseSeconds >= state.Settings.BreakMinutes * 60)
+                            live.BreakAtUtc = input.NowUtc;
+                    }
+                }
             }
-            else if ((input.NowUtc - live.LastSampleUtc).TotalSeconds >= 15)
-            {
-                double gap = (input.NowUtc - live.LastSampleUtc).TotalSeconds;
-                live.LastSampleUtc = input.NowUtc;
-                if (idle < 120) { if (live.UseSeconds == 0) live.Segment = Guid.NewGuid().ToString("N"); live.UseSeconds += Math.Min(gap, 15); }
-                else if (idle < 300) { }
-                else { live.UseSeconds = 0; }
-            }
-            if (idle >= 1800) { if (!live.Away) { live.Away = true; live.ReturnAtUtc = null; } }
+            if (!state.Settings.Returning) { live.Away = false; live.ReturnAtUtc = null; }
+            else if (idle >= 1800) { if (!live.Away) { live.Away = true; live.ReturnAtUtc = null; } }
             else if (live.Away && idle < 120) { live.Away = false; live.ReturnAtUtc = input.NowUtc; }
             if (idle >= 5 && idle < 120) { if (live.PresentSinceUtc == null) live.PresentSinceUtc = input.NowUtc; }
             else live.PresentSinceUtc = null;
+        }
+
+        public void ResetBreak()
+        {
+            Live.UseSeconds = 0;
+            Live.BreakAtUtc = null;
+            Live.Sampling = false;
         }
 
         public bool Present(CompanionState state, CompanionInput input, bool needsIdle)
@@ -230,9 +262,9 @@ namespace Wangzai.Office
         {
             string day = input.LocalNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             if (state.Day != day) { state.Day = day; state.DayCount = 0; }
-            state.Recent.RemoveAll(t => (input.NowUtc - t).TotalHours >= 24 || t > input.NowUtc);
+            state.Recent.RemoveAll(t => (input.NowUtc - t).TotalHours >= 24);
             foreach (string key in state.UsedKeys.Keys.Where(k => (input.NowUtc - state.UsedKeys[k]).TotalHours >= 36).ToList()) state.UsedKeys.Remove(key);
-            state.Deliveries.RemoveAll(d => (input.NowUtc - d.AtUtc).TotalHours >= 36 && d.State != "reserved" && d.State != "shown" && d.State != "snoozed");
+            state.Deliveries.RemoveAll(d => input.NowUtc - d.AtUtc >= HistoryAge);
             if (state.Deliveries.Count > MaxHistory) state.Deliveries.RemoveRange(0, state.Deliveries.Count - MaxHistory);
         }
 
@@ -240,9 +272,19 @@ namespace Wangzai.Office
         {
             var s = state.Settings;
             DateTime now = input.NowUtc;
-            Roll(state, input);
             if (!s.Enabled) return new Decision(null, "disabled");
-            if (state.LastShownUtc > now) return new Decision(null, "clockRollback");
+            if (state.LastShownUtc > now || state.Recent.Any(t => t > now)) return new Decision(null, "clockRollback");
+            Roll(state, input);
+            bool working = input.AlertCount > 0 || input.Focus != "none";
+            if (working || Live.WorkBusy) state.QuietAfterUtc = now.AddMinutes(10);
+            Live.WorkBusy = working;
+            var pending = state.Pending;
+            if (pending != null && (now >= pending.ExpiresUtc || now >= pending.DueUtc.AddMinutes(5) ||
+                !RuleAllowed(state, pending.Rule, input, now) ||
+                (pending.FollowUpId != null && !input.Due.Any(f => f.FollowUpId == pending.FollowUpId &&
+                    f.ItemVersion == pending.ItemVersion && f.FromUtc <= now && now < f.UntilUtc)) ||
+                (pending.Rule == "wrapUp" && input.CompletedToday == 0)))
+                state.Pending = null;
             if (Paused(state, now)) return new Decision(null, "paused");
             if (state.MutedUntilUtc > now) return new Decision(null, "muted");
             if (Quiet(state, input)) return new Decision(null, "quiet");
@@ -257,15 +299,12 @@ namespace Wangzai.Office
                 return new Decision(null, "staleState");
             if (now < input.ReadyUtc.AddSeconds(60)) return new Decision(null, "settling");
             if (input.PanelVisible || input.ModelBusy) return new Decision(null, "busy");
-            if (input.AlertCount > 0 || input.Focus != "none")
-            {
-                state.QuietAfterUtc = now.AddMinutes(10);
-                return new Decision(null, "focusBusy");
-            }
+            if (working) return new Decision(null, "focusBusy");
             if (state.QuietAfterUtc > now) return new Decision(null, "quietAfter");
             if (input.NextAlertUtc != null && input.NextAlertUtc.Value > now && (input.NextAlertUtc.Value - now).TotalMinutes < 2) return new Decision(null, "alertSoon");
             if (!Present(state, input, s.IdleAllowed)) return new Decision(null, "absent");
 
+            string skipped = "none";
             Candidate candidate = null;
             if (state.Pending != null && now >= state.Pending.DueUtc)
             {
@@ -276,10 +315,10 @@ namespace Wangzai.Office
             }
             else if (state.Pending == null)
             {
-                candidate = Pick(state, input, now);
+                candidate = Pick(state, input, now, ref skipped);
             }
             else return new Decision(null, "snoozed");
-            if (candidate == null) return new Decision(null, "none");
+            if (candidate == null) return new Decision(null, skipped);
             if (now >= candidate.ExpiresUtc) return new Decision(null, "expired");
 
             if (!candidate.Resumed)
@@ -315,44 +354,47 @@ namespace Wangzai.Office
                 FollowUpId = d.FollowUpId, ItemVersion = d.ItemVersion, Motion = Motion(d.Rule), Resumed = true, CanSnooze = false, DeliveryId = d.Id };
         }
 
-        private Candidate Pick(CompanionState state, CompanionInput input, DateTime now)
+        private Candidate Pick(CompanionState state, CompanionInput input, DateTime now, ref string skipped)
+        {
+            // A consumed event must not starve the next visit or a lower priority rule.
+            foreach (var c in Candidates(state, input, now))
+            {
+                if (c.ExpiresUtc <= now) continue;
+                if (state.Stats.TryGetValue(c.Rule, out var stat) && stat.PausedUntilUtc > now)
+                { skipped = "rulePaused"; continue; }
+                if (KeyUsed(state, c.Key, now)) { skipped = "duplicate"; continue; }
+                return c;
+            }
+            return null;
+        }
+
+        private IEnumerable<Candidate> Candidates(CompanionState state, CompanionInput input, DateTime now)
         {
             var s = state.Settings;
             var live = Live;
             string day = input.LocalNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             int local = input.LocalNow.Hour * 60 + input.LocalNow.Minute;
             bool wrapWindow = s.Progress && local >= s.WrapUpMinute && local < s.WrapUpMinute + 60;
-            if (s.FollowUp && input.MemoryEnabled && input.Due.Count > 0)
-            {
-                FollowUp due = input.Due[0];
-                if (due.UntilUtc > now)
-                    return new Candidate { Rule = "followUp", Key = "followUp/" + due.FollowUpId.ToString("D"), Target = "followUp", ExpiresUtc = due.UntilUtc,
-                        FollowUpId = due.FollowUpId, ItemVersion = due.ItemVersion, Motion = MotionSmile, CanSnooze = true };
-            }
+            if (s.FollowUp && input.MemoryEnabled)
+                foreach (var due in input.Due.OrderBy(f => f.UntilUtc).ThenBy(f => f.FollowUpId))
+                    if (due.FromUtc <= now && now < due.UntilUtc)
+                        yield return new Candidate { Rule = "followUp", Key = "followUp/" + due.FollowUpId.ToString("D"), Target = "followUp",
+                            ExpiresUtc = due.UntilUtc, FollowUpId = due.FollowUpId, ItemVersion = due.ItemVersion, Motion = MotionSmile, CanSnooze = true };
             if (wrapWindow && input.CompletedToday >= 1)
-                return new Candidate { Rule = "wrapUp", Key = "wrapUp/" + day, Target = "wrapUp", ExpiresUtc = input.LocalNow.Date.AddMinutes(s.WrapUpMinute + 60).ToUniversalTime(), Motion = MotionWave, CanSnooze = true };
-            if (RuleAllowed(state, "break", input, now) && live.UseSeconds >= s.BreakMinutes * 60)
-                return new Candidate { Rule = "break", Key = "break/" + live.Segment, Target = "break", ExpiresUtc = now.AddMinutes(15), Motion = MotionDrink, CanSnooze = true };
-            if (!wrapWindow && RuleAllowed(state, "milestone", input, now))
-            {
-                if (live.BaselineCompleted < 0) live.BaselineCompleted = input.CompletedToday;
-                if (input.CompletedToday >= 3 && live.BaselineCompleted < 3) live.MilestoneAtUtc = now;
-                live.BaselineCompleted = input.CompletedToday;
-                if (live.MilestoneAtUtc != null && (now - live.MilestoneAtUtc.Value).TotalMinutes < 10)
-                    return new Candidate { Rule = "milestone", Key = "milestone/" + day, Target = "completed", ExpiresUtc = live.MilestoneAtUtc.Value.AddMinutes(10), Motion = MotionSmile, CanSnooze = true };
-                live.MilestoneAtUtc = null;
-            }
-            if (live.ReturnAtUtc != null && RuleAllowed(state, "return", input, now))
+                yield return new Candidate { Rule = "wrapUp", Key = "wrapUp/" + day, Target = "wrapUp", ExpiresUtc = input.LocalNow.Date.AddMinutes(s.WrapUpMinute + 60).ToUniversalTime(), Motion = MotionWave, CanSnooze = true };
+            if (RuleAllowed(state, "break", input, now) && live.BreakAtUtc.HasValue && live.UseSeconds >= s.BreakMinutes * 60)
+                yield return new Candidate { Rule = "break", Key = "break/" + live.Segment, Target = "break", ExpiresUtc = live.BreakAtUtc.Value.AddMinutes(15), Motion = MotionDrink };
+            if (s.Progress && local < s.WrapUpMinute && live.MilestoneAtUtc.HasValue && input.CompletedToday >= 3)
+                yield return new Candidate { Rule = "milestone", Key = "milestone/" + day, Target = "completed", ExpiresUtc = live.MilestoneAtUtc.Value.AddMinutes(10), Motion = MotionSmile };
+            if (live.ReturnAtUtc.HasValue && RuleAllowed(state, "return", input, now))
             {
                 double since = (now - live.ReturnAtUtc.Value).TotalSeconds;
-                if (since >= 30 && since < 300 && !KeyUsed(state, "return/" + day, now) && !KeyUsed(state, "greeting/" + day, now))
-                    return new Candidate { Rule = "return", Key = "return/" + day, Target = "home", ExpiresUtc = live.ReturnAtUtc.Value.AddMinutes(5), Motion = MotionWave, CanSnooze = true };
-                if (since >= 300) live.ReturnAtUtc = null;
+                if (since >= 30 && since < 300)
+                    yield return new Candidate { Rule = "return", Key = "return/" + day, Target = "home", ExpiresUtc = live.ReturnAtUtc.Value.AddMinutes(5), Motion = MotionWave };
             }
-            if (local >= 8 * 60 && local < 11 * 60 && RuleAllowed(state, "greeting", input, now) && live.PresentSinceUtc != null &&
-                (now - live.PresentSinceUtc.Value).TotalSeconds >= 60 && !KeyUsed(state, "greeting/" + day, now))
-                return new Candidate { Rule = "greeting", Key = "greeting/" + day, Target = "today", ExpiresUtc = input.LocalNow.Date.AddHours(11).ToUniversalTime(), Motion = MotionWave, CanSnooze = false };
-            return null;
+            if (local >= 8 * 60 && local < 11 * 60 && s.Greeting && live.PresentSinceUtc != null &&
+                (now - live.PresentSinceUtc.Value).TotalSeconds >= 60 && !KeyUsed(state, "return/" + day, now))
+                yield return new Candidate { Rule = "greeting", Key = "greeting/" + day, Target = "today", ExpiresUtc = input.LocalNow.Date.AddHours(11).ToUniversalTime(), Motion = MotionWave };
         }
 
         // The page only ever receives a rule name; wording stays on this side of the bridge.
@@ -396,9 +438,9 @@ namespace Wangzai.Office
         public void Shown(CompanionState state, string id, DateTime now, DateTime localNow)
         {
             var d = state.Deliveries.FirstOrDefault(x => x.Id == id);
-            if (d == null) return;
+            if (d == null || d.State != "reserved") return;
             d.State = "shown";
-            state.LastShownUtc = now;
+            if (!state.LastShownUtc.HasValue || state.LastShownUtc < now) state.LastShownUtc = now;
             if (d.Resumed && state.Pending != null && state.Pending.Id == id) state.Pending = null;
             if (!d.Resumed)
             {
@@ -458,7 +500,6 @@ namespace Wangzai.Office
         {
             state.Deliveries.RemoveAll(d => d.State == "reserved" || d.State == "shown");
             state.Pending = null;
-            state.LastShownUtc = null;
         }
 
         public JObject Summary(CompanionState state)
@@ -469,6 +510,8 @@ namespace Wangzai.Office
                 ["greeting"] = state.Settings.Greeting, ["returning"] = state.Settings.Returning, ["break"] = state.Settings.Break,
                 ["progress"] = state.Settings.Progress, ["followUp"] = state.Settings.FollowUp, ["motions"] = state.Settings.Motions,
                 ["idleAllowed"] = state.Settings.IdleAllowed, ["breakMinutes"] = state.Settings.BreakMinutes, ["wrapUpMinute"] = Clock(state.Settings.WrapUpMinute),
+                ["pausedRules"] = new JArray(state.Stats.Where(p => p.Value.PausedUntilUtc > DateTime.UtcNow)
+                    .Select(p => new JObject { ["rule"] = p.Key, ["untilUtc"] = p.Value.PausedUntilUtc.Value })),
                 ["paused"] = Paused(state, DateTime.UtcNow), ["muted"] = state.MutedUntilUtc > DateTime.UtcNow, ["memoryAvailable"] = MemoryAvailable
             };
         }

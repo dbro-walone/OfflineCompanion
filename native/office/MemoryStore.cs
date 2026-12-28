@@ -55,7 +55,8 @@ namespace Wangzai.Office
         public DateTime CreatedUtc, UpdatedUtc;
         public DateTime? ExpiresUtc;
 
-        public bool Usable(DateTime nowUtc) { return State == "active" && (ExpiresUtc == null || ExpiresUtc > nowUtc); }
+        public bool Expired(DateTime nowUtc) { return ExpiresUtc.HasValue && ExpiresUtc.Value <= nowUtc; }
+        public bool Usable(DateTime nowUtc) { return State == "active" && !Expired(nowUtc); }
         public JObject ToJson()
         {
             var json = new JObject {
@@ -149,9 +150,10 @@ namespace Wangzai.Office
                     throw new MemoryException("invalid", "回访时间需要是一个不超过 24 小时的区间。");
                 if (until <= nowUtc) throw new MemoryException("invalid", "回访结束时间需要晚于现在。");
                 if (expires != null && until > expires) throw new MemoryException("invalid", "回访时间不能晚于记忆的有效期。");
-                bool same = existing?.FollowUp != null && existing.FollowUp.FromUtc == from && existing.FollowUp.UntilUtc == until;
+                // Only an explicit grant may schedule a new visit. An edit never revives a completed visit.
+                if (existing != null && window.Value<bool?>("grant") != true) return item;
                 item.FollowUp = new MemoryFollowUp {
-                    Id = same ? existing.FollowUp.Id : Guid.NewGuid(), FromUtc = from.Value, UntilUtc = until.Value, Status = "pending"
+                    Id = Guid.NewGuid(), FromUtc = from.Value, UntilUtc = until.Value, Status = "pending"
                 };
             }
             return item;
@@ -259,6 +261,17 @@ namespace Wangzai.Office
             }
         }
 
+        // Re-open the atomically replaced file at authorization boundaries. A cached
+        // snapshot may predate a deletion, reset or revocation in another instance.
+        public T ReadFresh<T>(Func<MemoryData, T> read)
+        {
+            lock (gate)
+            {
+                if (!Load()) throw new MemoryException("unavailable", "无法核实本机记忆，请重试。");
+                return read(data);
+            }
+        }
+
         // Mutations work on a private copy and are published only after the disk write succeeds.
         public T Transact<T>(Func<MemoryData, T> change)
         {
@@ -294,11 +307,16 @@ namespace Wangzai.Office
                     {
                         if (!TryParse(File.ReadAllBytes(file), out onDisk))
                             throw new MemoryException("unavailable", "本机记忆暂时无法读取，请重试或在设置中确认后重置。");
-                        if (onDisk.Revision != known)
+                        if (onDisk.Revision != known || onDisk.StoreId != data.StoreId)
                         {
                             data = onDisk;
                             throw new MemoryException("conflict", "记忆已在其他窗口更新，请重新打开后再试。");
                         }
+                    }
+                    else if (known != 0)
+                    {
+                        data = new MemoryData();
+                        throw new MemoryException("conflict", "记忆库已重置，请重新打开。");
                     }
                     string temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
                     try

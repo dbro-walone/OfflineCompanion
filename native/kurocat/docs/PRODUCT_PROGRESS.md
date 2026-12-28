@@ -3,7 +3,7 @@
 > **所有 AI Agent 与开发者在修改代码、回退提交或发版前，必须先完整阅读本文档！**  
 > 每次完成功能改动、Bug 修复或版本发布后，必须同步更新本文档对应条目。
 
-最后更新：2026-12-21（线上最新版本：`v1.9.2`；GitHub Release、官网 18 页与下载中心、安全哈希、打包清单、Homebrew Tap 与北京源站全量同步；保持标准 MIT 协议以领取 SignPath 免费签名证书）
+最后更新：2026-12-28（线上最新版本：`v1.9.2`；GitHub Release、官网 18 页与下载中心、安全哈希、打包清单、Homebrew Tap 与北京源站全量同步；保持标准 MIT 协议以领取 SignPath 免费签名证书）
 
 ---
 
@@ -52,6 +52,7 @@
 
 | 优先级 | 状态 | 问题描述与明确要求 | 涉及端 | 备注 |
 |---|---|---|---|---|
+| **P1** | 已修复，Windows 自动化通过 | 旺仔纯净版 Office 状态标识与窗口无效位冲突。消息标识改用独立的第 7 位，保留全部 7 位状态。Windows 宿主窗口已验证 128 种组合，桌宠与宿主双进程已通过启动、显隐和退出检查。 | Windows 纯净版 | #71，需配套更新 Office 宿主 |
 | **P1** | ✅ **已完成（第五轮 SEO + GEO）** | **SEO + GEO 第五轮冲第一升级：精准 301 清零 GSC 404、裸 URL 粘连清扫、`kurocat` CTR 摘要强化与 v1.9.2 场景问答 + 跨站规范内链**：① 在 `deploy/nginx/kurocat.cc.conf` 新增精确匹配 `location = /downloads` / `location = /downloads/` → 301 `/download/`（绝不拦截 `/downloads/v1.9.2/...` 安装包直链）及 `location ^~ /vendor/three/` → 301 `/`，并在 `homepage/_redirects` 对称补齐；② 全局清扫 `homepage/llms*.txt`、`scripts/homepage/zh.json` 与 `homepage/skins-and-plugins/index.html` 中裸 URL 紧贴中文标点的写法，根除 GSC 抓到的畸形拼接 URL；③ 严守不截断预算重写中英文首页（`/`、`/en/`）与下载页（`/download/`、`/en/download/`）Meta Description 与首屏摘要，强化 `kurocat` 连写词 CTR 与原生 1.6 MB / v1.9.2 / 142+ 皮肤 / 番茄钟品牌锚点；④ 在 `/macos-guide/`（双语）新增 v1.9.2 顶头换肤与睡眠唤醒/批量皮肤管理 FAQ，在 `/obs-guide/` 与 `/linux-uos-guide/`（双语）新增 v1.9.2 隐藏桌面 + OBS 透明直播捕获与异形/负坐标双屏视线追踪 FAQ；⑤ 在 `/skins-and-plugins/`（双语）与 `llms*.txt` 补齐工坊官方复刻「经典默认狸花猫」、第 7 大品种合集「狸花猫与美短虎斑合集」及 7 款独立插件详情页规范跨站内链，并保留 `v1.9.2` 真实哈希与 `robots.txt` 5 条 Anthropic 爬虫封禁。 | 官网 / 部署 / 文档 | 零桌面端 Swift/C++ 源码改动 |
 | **P1** | ✅ **已发布（v1.9.2）** | **三端顶头换肤动画根治（#151）与 OBS 隐藏桌面透明直播模式位置/眼神追踪校准（#89）**：① **#151（顶头换肤动画）**：三端 `CatPhysics` 在启动换肤时同步重置 `lieIntensity` 与独立空闲时间戳 `lastSkinSwapWakeTime`（换肤期间锁定 `idleSeconds = 0`），彻底杜绝熟睡/空闲态切肤次帧再次入睡或趴着顶头；macOS 在隐藏/息屏切肤时同步更新 `lastRenderSkin` 并按皮肤变更自动清理易失缓存；Windows 补齐所有切肤/导入/删除入口的即时 `syncSkinSwapNow` + `wakeFrameLoop`、关闭开关立即 `cancel()`、将 `skinSwap.update` 前置至 `physics.step` 之前并在异常重建物理后重新 `seed`；Linux 修复 v1.9.0 丢失的关闭开关 `cancel()` 回归、将 `skinSwap.update` 前置并在切肤时即时唤醒帧率定时器（单定时器句柄安全重调度）。② **#89（OBS 隐藏桌面 + 透明直播捕获位置与眼神追踪）**：新增共享无依赖头文件 `shared/ObsGaze.hpp` 统一显示器实矩形可见性校验、逻辑桌面锚点解析与底边居中缩放换算；Windows `applyOBSMode` 移屏前捕获实时可见窗口位置、`applyWindowScaleAndPosition` 在隐藏桌面模式下按逻辑锚点缩放并保持离屏停泊（不再弹回桌面或污染 `posX/posY`）、`tickAndRender` 使用与窗口放置一致的实显示器校验逻辑；Linux 补齐冷启动 `applyOBSMode`、修复隐藏桌面下缩放读取 `-10000,-10000` 覆写坐标与重显恢复、统一逻辑锚点回退；macOS `updateHoverAndClickThrough` 隐藏桌面时禁止抚摸/悬停/改光标并保持穿透，`applyWindowLevelAndBehavior` 与 `toggleVisibility` 不再覆写隐藏层级。③ 新增 `tests/obs-gaze/obs_gaze_test.cpp`（接入 CI）并扩充 `tests/skins/main.swift` 回归用例。 | macOS / Windows / Linux | Refs [#151](https://github.com/chanke17/KuroCat/issues/151), Refs [#89](https://github.com/chanke17/KuroCat/issues/89)；未添加 #151 许愿新功能，保持极简轻量与 Windows 体积 `<2 MB` |
 | **P1** | ✅ **已完成** | **清洗 `main` 历史中的 Claude 署名并封禁官网 Anthropic 爬虫（主仓保持标准 MIT 协议与 SignPath 签名政策不变）**：① 在独立备份后精准清洗 `main` 历史中的 14 条 `Co-Authored-By: ... Claude / anthropic.com` 尾注及 `bbb6dd5` 标题中的 `Codex & Claude audit findings`（100% 保留全部 18 位真实人类贡献者署名、提交计数与树对象哈希，零触碰历史发版 Tag 与实验分支），GitHub Contributors 栏已清除 `claude`；② 更新 `homepage/robots.txt` 封禁全部 5 个 Anthropic 爬虫（`ClaudeBot` / `Claude-Web` / `Claude-User` / `Claude-SearchBot` / `anthropic-ai`），完整保留全部主流搜索与非 Anthropic AI 检索爬虫放行及 3 份 Sitemap；③ 按项目决策完整保留标准 OSI `MIT License`、三语 README SignPath 徽章及 `docs/CODE_SIGNING_POLICY.md` 以顺利完成 SignPath Foundation 免费 Windows 代码签名证书下发。 | 官网 / 仓库治理 / 文档 | 零桌面端代码与开源协议改动 |
@@ -112,6 +113,11 @@
 ---
 
 ## 三、历史版本更新与 Bug 修复全量记录
+
+### 旺仔 Windows 纯净版 · 未发布（2026-12-28）
+
+- Office 桥接使用独立的消息标识，窗口重建、捕获及拖动时宿主停止主动陪伴。旧协议无有效心跳时保持静默。仅涉及 Windows 专用 Office 进程通信。
+- 修复主动陪伴气泡首次显示时抢走前台焦点的问题。Windows Server 2025 上已验证置顶、首次和重复显示时不激活、四个操作按钮可用。负坐标工作区及 100%、125%、150% 缩放按模拟值检查，物理多屏切换待实机确认。
 
 ### `v1.9.2`（2026-12-21）
 

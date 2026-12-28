@@ -89,6 +89,36 @@ namespace Wangzai.Office
                     m.Handle(new JObject { ["type"] = "model.save", ["config"] = config });
                     Check((bool)next("model.config")["config"]["hasKey"], "key missing");
                     Check(!Encoding.UTF8.GetString(File.ReadAllBytes(file)).Contains(Token), "plaintext secret");
+                    var second = new TcpListener(IPAddress.Loopback, 0);
+                    try
+                    {
+                        second.Start();
+                        using (var memory = new MemoryService(_ => { }, new MemoryStore(Path.Combine(dir, "grant.dat"), b => b, b => b),
+                            () => m.Version, m.Setting, m.Ask, null, m.Revoke))
+                        {
+                            m.Memory = memory;
+                            memory.Ready("test");
+                            memory.ProcessForTest("memory.settings", new JObject { ["enabled"] = true }).GetAwaiter().GetResult();
+                            var item = memory.ProcessForTest("memory.save", new JObject { ["draft"] = new JObject {
+                                ["kind"] = "habit", ["text"] = "synthetic example", ["allowChat"] = true, ["source"] = "manual" } }).GetAwaiter().GetResult()["item"];
+                            var pending = Send("old");
+                            var preview = memory.ProcessForTest("memory.preview", new JObject { ["messages"] = pending["messages"],
+                                ["configVersion"] = m.Version, ["manual"] = new JArray(item["id"]) }).GetAwaiter().GetResult();
+                            pending["memoryContext"] = new JObject { ["v"] = 1, ["previewToken"] = preview["token"],
+                                ["selected"] = new JArray(new JObject { ["id"] = item["id"], ["version"] = item["version"] }) };
+                            var changed = (JObject)config.DeepClone();
+                            changed["base"] = "http://127.0.0.1:" + ((IPEndPoint)second.LocalEndpoint).Port;
+                            changed["key"] = "";
+                            m.Handle(new JObject { ["type"] = "model.save", ["config"] = changed });
+                            next("model.config");
+                            m.Handle(pending);
+                            Check(((string)next("ai.error")["text"]).Contains("预览") && !listener.Pending() && !second.Pending(),
+                                "M07 stale grant must reach neither HTTP destination");
+                            m.Handle(new JObject { ["type"] = "model.save", ["config"] = config });
+                            next("model.config");
+                        }
+                    }
+                    finally { second.Stop(); }
                 }
                 using (var m = new ModelBridge(events.Add, file))
                 using (var release = new ManualResetEventSlim(false))

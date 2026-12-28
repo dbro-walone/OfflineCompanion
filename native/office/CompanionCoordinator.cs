@@ -28,6 +28,7 @@ namespace Wangzai.Office
         }
 
         public bool Enabled { get { return !store.Unreadable && store.Current.Settings.Enabled; } }
+        public bool ProgressAllowed { get { return Enabled && store.Current.Settings.Progress; } }
         public bool IdleAllowed { get { return Enabled && store.Current.Settings.IdleAllowed; } }
         public string LastReason { get; private set; }
 
@@ -64,10 +65,24 @@ namespace Wangzai.Office
                 store.Transact(state => {
                     bool was = state.Settings.Enabled;
                     state.Settings = next;
+                    var rule = state.Pending?.Rule;
+                    if ((rule == "followUp" && !next.FollowUp) || (rule == "wrapUp" && !next.Progress)) state.Pending = null;
                     if (was && !next.Enabled) engine.Cancel(state, DateTime.UtcNow);
                     return true;
                 });
-                if (!next.Enabled) Withdraw();
+                if (!next.Enabled || !next.Break || !next.IdleAllowed) engine.ResetBreak();
+                if (!next.Enabled || !next.Progress)
+                {
+                    engine.Live.BaselineCompleted = -1;
+                    engine.Live.MilestoneAtUtc = null;
+                }
+                if (!next.Enabled || !next.IdleAllowed || !next.Returning)
+                {
+                    engine.Live.Away = false;
+                    engine.Live.ReturnAtUtc = null;
+                    engine.Live.PresentSinceUtc = null;
+                }
+                Withdraw();
             }
             string pause = request["pause"]?.ToString();
             if (pause != null)
@@ -100,29 +115,60 @@ namespace Wangzai.Office
             return Summary();
         }
 
+        public void Invalidate(IReadOnlyList<Guid> ids)
+        {
+            if (showing?.FollowUpId != null && ids.Contains(showing.FollowUpId.Value)) Withdraw();
+            var pending = store.Current.Pending;
+            if (pending?.FollowUpId != null && ids.Contains(pending.FollowUpId.Value)) ForgetPending();
+        }
+
+        private void ForgetPending()
+        {
+            try { store.Transact(s => { s.Pending = null; return true; }); }
+            catch (MemoryException) { store.Current.Pending = null; }
+        }
+
+        public void WorkEnded()
+        {
+            if (!Enabled) return;
+            var until = DateTime.UtcNow.AddMinutes(10);
+            try { store.Transact(s => { s.QuietAfterUtc = until; return true; }); }
+            catch (MemoryException) { store.Current.QuietAfterUtc = until; }
+            engine.Live.WorkBusy = false;
+            Withdraw();
+        }
+
         // Immediate preemption by work, reminders or the environment.
         private static bool Blocked(CompanionInput i)
         {
             return i.Locked || i.Suspended || i.Presentation || i.PanelVisible || i.ModelBusy || i.AlertCount > 0 || i.Focus != "none" ||
-                i.Fullscreen || (i.PetBits & 0x40) != 0 || (i.PetBits & 0x01) == 0;
+                i.Fullscreen || (i.PetBits & 0x4F) != 1 ||
+                (i.NowUtc - i.PetUtc).TotalSeconds > CompanionEngine.SnapshotMaxSeconds ||
+                (i.NowUtc - i.SnapshotUtc).TotalSeconds > CompanionEngine.SnapshotMaxSeconds;
         }
 
         public void Tick()
         {
             if (store.Unreadable || !store.Current.Settings.Enabled) { Withdraw(); return; }
             CompanionInput now = input();
-            if (now == null) return;
-            if (showing != null)
-            {
-                if (Blocked(now) || now.NowUtc >= showing.ExpiresUtc || !Eligible(showing, now)) Withdraw();
-                if (showing != null) return;
-            }
+            if (now == null) { Withdraw(); return; }
             var state = store.Current;
             engine.Sample(state, now);
+            if (showing != null)
+            {
+                if (Blocked(now) || engine.Quiet(state, now) || now.NowUtc >= showing.ExpiresUtc || !Eligible(showing, now)) Withdraw();
+                if (showing != null) return;
+            }
+            state = store.Current;
+            bool wasWorking = engine.Live.WorkBusy;
+            bool pending = state.Pending != null;
             Decision decision = engine.Evaluate(state, now);
+            if (pending && state.Pending == null) ForgetPending();
+            if (wasWorking && !engine.Live.WorkBusy) WorkEnded();
             LastReason = decision.Reason;
             Candidate c = decision.Candidate;
-            if (c == null || !Eligible(c, now)) return;
+            if (c == null) return;
+            if (!Eligible(c, now)) { if (c.Resumed) ForgetPending(); return; }
             try { store.Transact(s => { engine.Reserved(s, c, now.NowUtc); return true; }); }
             catch (MemoryException) { return; }
             CompanionInput again = input();
@@ -136,11 +182,18 @@ namespace Wangzai.Office
             {
                 if (balloon == null) balloon = new CompanionBalloon();
                 bool snooze = c.CanSnooze && !c.Resumed && (c.ExpiresUtc - now.NowUtc).TotalMinutes > 15 && !(state.MutedUntilUtc > now.NowUtc) && state.Pending == null;
-                balloon.Display(CompanionEngine.Title(c.Rule), CompanionEngine.Text(c.Rule), snooze, Feedback, () => Feedback("timeout"));
                 place(balloon);
+                balloon.Display(CompanionEngine.Title(c.Rule), CompanionEngine.Text(c.Rule), snooze, Feedback, () => Feedback("timeout"));
                 store.Transact(s => { engine.Shown(s, c.DeliveryId, now.NowUtc, now.LocalNow); return true; });
             }
-            catch (Exception) { showing = null; try { store.Transact(s => { engine.Withdraw(s, c.DeliveryId); return true; }); } catch (MemoryException) { } return; }
+            catch (Exception)
+            {
+                // Display may have reached the user. Preserve the reservation for recovery.
+                showing = null;
+                balloon?.Hide();
+                store.Load();
+                return;
+            }
             if (state.Settings.Motions && (now.PetBits & 0x30) == 0 && (now.PetBits & 0x01) != 0) motion(c.Motion);
         }
 
@@ -180,13 +233,12 @@ namespace Wangzai.Office
             string outcome = null;
             try { outcome = store.Transact(s => engine.Feedback(s, c.DeliveryId, action, DateTime.UtcNow, DateTime.Now)); }
             catch (MemoryException) { }
-            if (c.FollowUpId != null && outcome != null) followUps.Finish(c.FollowUpId.Value, outcome);
+            if (c.FollowUpId != null && outcome == "dismissed") followUps.Finish(c.FollowUpId.Value, outcome);
             if (action == "opened")
             {
                 if (c.FollowUpId != null)
                 {
-                    if (followUps.OpenDetail(c.FollowUpId.Value, c.ItemVersion)) return;
-                    followUps.Finish(c.FollowUpId.Value, "dismissed");
+                    if (store.Current.Settings.FollowUp && Enabled && followUps.OpenDetail(c.FollowUpId.Value, c.ItemVersion)) return;
                 }
                 open(c.Target);
             }

@@ -64,6 +64,11 @@ namespace Wangzai.Office
                 return new List<MemoryHit>();
             }
             var ordered = hits.OrderByDescending(h => h.Score).ThenByDescending(h => h.Item.UpdatedUtc).ThenBy(h => h.Item.Id).ToList();
+            return Limit(ordered);
+        }
+
+        internal static List<MemoryHit> Limit(IEnumerable<MemoryHit> ordered)
+        {
             var result = new List<MemoryHit>();
             int units = 2, preferences = 0;
             foreach (MemoryHit hit in ordered)
@@ -117,7 +122,8 @@ namespace Wangzai.Office
             {
                 var entry = Entry(hit.Item);
                 int size = entry.ToString(Formatting.None).Length + 1;
-                if (units + size > Budget) continue;
+                if (reference.Count >= MaxItems || units + size > Budget)
+                    throw new MemoryException("invalid", "所选记忆超出预算，请重新预览。");
                 reference.Add(entry);
                 units += size;
             }

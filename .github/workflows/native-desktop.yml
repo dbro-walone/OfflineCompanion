@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check Office memory and companion page messages
+        run: node --test native/office/check-page.cjs
       - name: Check rig, skins, local plugins, keyboard and interaction logic
         run: bash native/check-native.sh
       - name: Export character layers from the offline builder and load in C++

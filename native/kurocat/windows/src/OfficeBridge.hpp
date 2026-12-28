@@ -41,10 +41,12 @@ public:
     static constexpr UINT FromHost = WM_APP + 0x351;
     static constexpr UINT_PTR StartupTimer = 0x351;
 
-    // Numeric desk status for the Office host. The low six bits describe
+    // Numeric desk status for the Office host. The low seven bits describe
     // visibility, input, fullscreen, capture, motion and validity only.
-    static constexpr WPARAM Status = 0x40;
-    static constexpr unsigned StatusMask = 0x3F;
+    static constexpr WPARAM Status = 0x80;
+    static constexpr unsigned StatusMask = 0x7F;
+    static_assert((Status & StatusMask) == 0 && (StatusMask & 0x40) != 0,
+                  "The invalid-state flag must survive the Office status round trip");
 
     bool report(WPARAM bits) const {
         if (!owns(window)) return false;

@@ -11,14 +11,13 @@ using Newtonsoft.Json.Linq;
 
 namespace Wangzai.Office
 {
-    // Owns every memory.* message. All disk work runs on one serialized worker;
-    // the window thread only enqueues requests and posts results back to the page.
+    // Serializes page mutations. Long-running model calls do not own the writer queue.
     internal sealed class MemoryService : IFollowUpSource, IDisposable
     {
         private const int PageSize = 30, MaxExtractMessages = 6, MaxExtractUnits = 6000, MaxCandidates = 5;
         private const string ExtractInstruction =
             "从用户自己的消息中提取值得长期记住的明确事实。只提取用户明确陈述的内容，保留否定和时态，不推断身份、健康或情绪，不补充用户没有说出的信息。" +
-            "每条附上原句序号 sourceIndex 和逐字引用 quote。只输出 JSON 数组，不要解释或代码围栏，最多 5 项，没有可提取内容时输出 []。" +
+            "每条附上原句标注的序号 sourceIndex（从 0 开始）和逐字引用 quote。只输出 JSON 数组，不要解释或代码围栏，最多 5 项，没有可提取内容时输出 []。" +
             "格式：[{\"kind\":\"profile|preference|project|event|habit\",\"topic\":\"主题或项目，可空\",\"field\":\"单一事实，可空\",\"text\":\"记住的内容\",\"sourceIndex\":0,\"quote\":\"原句片段\"}]";
         private sealed class Preview
         {
@@ -35,8 +34,8 @@ namespace Wangzai.Office
         private readonly Action<JObject> post;
         private readonly Func<int> configVersion;
         private readonly Func<string, string> endpoint;
-        private readonly Func<JArray, Task<string>> ask;
-        private readonly Func<Guid, bool> openDetail;
+        private readonly Func<JArray, int, Task<string>> ask;
+        private readonly Func<Guid, Guid, bool> openDetail;
         private readonly Action<HashSet<string>> revoke;
         private readonly SemaphoreSlim queue = new SemaphoreSlim(1, 1);
         private readonly object gate = new object();
@@ -51,7 +50,7 @@ namespace Wangzai.Office
         public event Action<IReadOnlyList<Guid>> Invalidated;
 
         public MemoryService(Action<JObject> post, MemoryStore store, Func<int> configVersion, Func<string, string> endpoint,
-            Func<JArray, Task<string>> ask, Func<Guid, bool> openDetail, Action<HashSet<string>> revoke)
+            Func<JArray, int, Task<string>> ask, Func<Guid, Guid, bool> openDetail, Action<HashSet<string>> revoke)
         {
             this.post = post; this.store = store; this.configVersion = configVersion; this.endpoint = endpoint;
             this.ask = ask; this.openDetail = openDetail; this.revoke = revoke;
@@ -71,6 +70,11 @@ namespace Wangzai.Office
                 previews.Clear(); replies.Clear(); replyOrder.Clear(); inflight.Clear();
                 clearToken = null;
             }
+        }
+
+        public void ConfigurationChanged()
+        {
+            lock (gate) previews.Clear();
         }
 
         public void Dispose() { closed = true; }
@@ -139,7 +143,9 @@ namespace Wangzai.Office
             string type = request.Value<string>("type"), id = request["requestId"]?.ToString();
             string generation = page;
             bool write = Writes.Contains(type);
-            Run(async () => {
+            // Never hold the mutation queue while waiting for a remote completion.
+            Func<Task> dispatch = async () => {
+                if (closed || generation != page) return;
                 JObject response;
                 lock (gate)
                 {
@@ -163,7 +169,9 @@ namespace Wangzai.Office
                     }
                 }
                 post(response);
-            });
+            };
+            if (type == "memory.extract") Task.Run(dispatch);
+            else Run(dispatch);
         }
 
         internal Task<JObject> ProcessForTest(string type, JObject request) { return Process(type, request); }
@@ -182,14 +190,26 @@ namespace Wangzai.Office
                             if (request["expectedRevision"]?.Type == JTokenType.Integer && (long)request["expectedRevision"] != work.Revision - 1)
                                 throw new MemoryException("conflict", "记忆设置已变化，请重新打开后再试。");
                             work.Enabled = enable;
-                            cancelled = work.Items.Where(i => i.FollowUp != null && i.FollowUp.Status == "pending").Select(i => i.FollowUp.Id).ToList();
+                            cancelled = new List<Guid>();
+                            if (!enable)
+                                foreach (var item in work.Items.Where(i => i.FollowUp?.Status == "pending"))
+                                {
+                                    cancelled.Add(item.FollowUp.Id);
+                                    item.FollowUp.Status = "cancelled";
+                                    item.Version++;
+                                    item.UpdatedUtc = now;
+                                }
                             return work.Revision;
                         });
-                        if (!enable) Invalidate(cancelled);
-                        if (!enable) lock (gate) previews.Clear();
+                        if (!enable)
+                        {
+                            Invalidate(cancelled);
+                            RevokeAll();
+                            Changed(true);
+                        }
                         return Settings(revision);
                     }
-                    return store.Unreadable ? new JObject { ["available"] = false, ["enabled"] = false } : Settings();
+                    goto case "memory.retry";
                 case "memory.retry":
                     store.Load();
                     return store.Unreadable ? new JObject { ["available"] = false, ["enabled"] = false } : Settings();
@@ -197,24 +217,32 @@ namespace Wangzai.Office
                     if (request["confirm"]?.Type != JTokenType.Boolean || !(bool)request["confirm"])
                         throw new MemoryException("invalid", "重置需要明确确认。");
                     store.Reset();
+                    RevokeAll();
+                    Changed(true);
                     return Settings(0);
                 case "memory.list":
-                    return store.Read(work => {
+                    return store.ReadFresh(work => {
                         string q = MemoryRules.Norm(request["q"]?.ToString()), kind = request["kind"]?.ToString() ?? "", topic = request["topic"]?.ToString() ?? "";
                         string purpose = request["purpose"]?.ToString() ?? "";
                         var all = work.Items.Where(i => (kind.Length == 0 || i.Kind == kind) && (topic.Length == 0 || i.Topic == topic) &&
-                            (purpose != "chat" || i.AllowChat) && (purpose != "followUp" || i.FollowUp != null && i.FollowUp.Status == "pending") &&
+                            (purpose != "chat" || work.Enabled && i.AllowChat && i.Usable(now)) && (purpose != "followUp" || i.FollowUp != null && i.FollowUp.Status == "pending") &&
                             (q.Length == 0 || MemoryRules.Norm(i.Text + " " + i.Topic + " " + i.Field + " " + string.Join(" ", i.Tags)).Contains(q)))
                             .OrderByDescending(i => i.UpdatedUtc).ThenBy(i => i.Id).ToList();
                         int cursor = request["cursor"]?.Type == JTokenType.Integer ? (int)request["cursor"] : 0;
-                        var pageOf = all.Skip(cursor).Take(PageSize).ToList();
+                        var pageOf = all.Skip(cursor).Take(purpose == "chat" ? MemoryRules.MaxItems : PageSize).ToList();
                         return new JObject {
                             ["items"] = new JArray(pageOf.Select(i => i.ToJson())), ["total"] = all.Count,
                             ["next"] = cursor + pageOf.Count < all.Count ? (JToken)(cursor + pageOf.Count) : JValue.CreateNull()
                         };
                     });
                 case "memory.get":
-                    return store.Read(work => new JObject { ["item"] = Find(work, ParseId(request["id"]) ?? Guid.Empty).ToJson() });
+                    return store.ReadFresh(work => {
+                        var item = Find(work, ParseId(request["id"]) ?? Guid.Empty);
+                        if (request["visit"] != null && (!work.Enabled || !item.Usable(now) || item.FollowUp?.Status != "done" ||
+                            item.FollowUp.Id != ParseId(request["visit"]) || now < item.FollowUp.FromUtc || now >= item.FollowUp.UntilUtc))
+                            throw new MemoryException("invalid", "这次回访已失效。");
+                        return new JObject { ["item"] = item.ToJson() };
+                    });
                 case "memory.save":
                 {
                     var draft = request["draft"] as JObject;
@@ -223,6 +251,7 @@ namespace Wangzai.Office
                     HashSet<Guid> touched = new HashSet<Guid>();
                     List<Guid> cancelled = new List<Guid>();
                     var outcome = store.Transact(work => {
+                        RequireEnabled(work);
                         MemoryItem existing = id == null ? null : Find(work, id.Value);
                         if (existing != null && request["expectedVersion"]?.Type != JTokenType.Integer)
                             throw new MemoryException("invalid", "修改记忆需要带上当前版本。");
@@ -308,8 +337,7 @@ namespace Wangzai.Office
                         return work.Revision;
                     });
                     Invalidate(cancelled);
-                    lock (gate) { previews.Clear(); inflight.Clear(); }
-                    revoke?.Invoke(null);
+                    RevokeAll();
                     Changed(true);
                     return new JObject { ["revision"] = revision, ["count"] = 0 };
                 }
@@ -320,6 +348,23 @@ namespace Wangzai.Office
                 default:
                     throw new MemoryException("invalid", "未知的记忆操作。");
             }
+        }
+
+        private void RevokeAll()
+        {
+            HashSet<string> requests;
+            lock (gate)
+            {
+                requests = new HashSet<string>(inflight.Keys) { "memory-extract" };
+                previews.Clear();
+                inflight.Clear();
+            }
+            revoke?.Invoke(requests);
+        }
+
+        private static void RequireEnabled(MemoryData work)
+        {
+            if (!work.Enabled) throw new MemoryException("disabled", "本机记忆已关闭。");
         }
 
         private JObject Settings(long? revision = null)
@@ -363,29 +408,41 @@ namespace Wangzai.Office
                 // A message that looks like a credential is never sent to the model; the others still can be.
                 if (string.IsNullOrWhiteSpace(content) || MemoryRules.LooksSecret(content)) continue;
                 sources[i] = content;
-                numbered.Append(i + 1).Append(". ").Append(content.Replace("\r", " ").Replace("\n", " ")).Append('\n');
+                numbered.Append(i).Append(". ").Append(content.Replace("\r", " ").Replace("\n", " ")).Append('\n');
             }
             if (sources.Count == 0) throw new MemoryException("invalid", "选中的原文看起来包含口令或密钥，请先删去敏感片段。");
-            if (configVersion() != (request["configVersion"]?.Type == JTokenType.Integer ? (int)request["configVersion"] : -1))
-                throw new MemoryException("stalePreview", "模型配置已变化，请重新提取。");
+            int version = request["configVersion"]?.Type == JTokenType.Integer ? (int)request["configVersion"] : -1;
+            var messages = new JArray(new JObject { ["role"] = "system", ["content"] = ExtractInstruction },
+                new JObject { ["role"] = "user", ["content"] = numbered.ToString() });
             string answer;
-            try { answer = await ask(new JArray(new JObject { ["role"] = "system", ["content"] = ExtractInstruction },
-                new JObject { ["role"] = "user", ["content"] = numbered.ToString() })); }
+            MemoryData snapshot = null;
+            try
+            {
+                // Register the cancellable operation before permitting a concurrent disable.
+                var response = store.ReadFresh(work => {
+                    RequireEnabled(work);
+                    if (version != configVersion()) throw new MemoryException("stalePreview", "模型配置已变化，请重新提取。");
+                    snapshot = work;
+                    return ask(messages, version);
+                });
+                answer = await response;
+            }
+            catch (MemoryException) { throw; }
             catch (OperationCanceledException) { throw new MemoryException("cancelled", "已取消提取。"); }
             catch (Notice e) { throw new MemoryException("unavailable", e.Message); }
             catch (Exception) { throw new MemoryException("unavailable", "提取失败，请检查模型配置后重试，或改为手动保存。"); }
+            if (version != configVersion() || !store.ReadFresh(d => d.Enabled && d.StoreId == snapshot.StoreId && d.Revision == snapshot.Revision))
+                throw new MemoryException("stalePreview", "模型或记忆库已变化，请重新提取。");
             var candidates = new JArray();
             int rejected = 0;
             JArray parsed;
             try
             {
-                string clean = answer.Trim().Replace("```json", "").Replace("```", "").Trim();
-                JToken token = JToken.Parse(clean);
-                parsed = token as JArray ?? (token as JObject)?["items"] as JArray;
+                parsed = JToken.Parse(answer) as JArray;
             }
             catch (JsonException) { return new JObject { ["candidates"] = candidates, ["rejected"] = -1 }; }
-            if (parsed == null) return new JObject { ["candidates"] = candidates, ["rejected"] = -1 };
-            foreach (JToken entry in parsed.Take(MaxCandidates + 4))
+            if (parsed == null || parsed.Count > MaxCandidates) return new JObject { ["candidates"] = candidates, ["rejected"] = -1 };
+            foreach (JToken entry in parsed)
             {
                 try
                 {
@@ -415,12 +472,16 @@ namespace Wangzai.Office
             var manual = request["manual"] as JArray;
             var picks = new HashSet<Guid>();
             if (manual != null) foreach (JToken id in manual) picks.Add(ParseId(id) ?? Guid.Empty);
-            return store.Read(work => {
-                if (!work.Enabled) return new JObject { ["items"] = new JArray() };
+            return store.ReadFresh(work => {
+                RequireEnabled(work);
                 List<string> choose = null;
                 List<MemoryHit> hits = manual == null
                     ? MemoryContext.Recall(work.Items, question, request["project"]?.ToString() ?? "", now, out choose)
-                    : work.Items.Where(i => picks.Contains(i.Id) && i.AllowChat && i.Usable(now)).Select(i => new MemoryHit { Item = i, Score = 0, Reason = "手动选择" }).ToList();
+                    : MemoryContext.Limit(work.Items.Where(i => picks.Contains(i.Id) && i.AllowChat && i.Usable(now))
+                        .OrderByDescending(i => i.UpdatedUtc).ThenBy(i => i.Id)
+                        .Select(i => new MemoryHit { Item = i, Score = 0, Reason = "手动选择" }));
+                if (manual != null && hits.Count != picks.Count)
+                    throw new MemoryException("invalid", "所选记忆已失效或超出限制。请选择最多 4 条、最多一条偏好，合计不超过 1,200 字符。");
                 if (choose != null) return new JObject { ["items"] = new JArray(), ["chooseProject"] = new JArray(choose) };
                 var data = new JObject { ["items"] = new JArray(), ["configVersion"] = version, ["budget"] = MemoryContext.Budget };
                 if (hits.Count == 0) return data;
@@ -454,19 +515,22 @@ namespace Wangzai.Office
                     throw new MemoryException("stalePreview", "记忆预览已失效，请重新预览后再发送。");
                 previews.Remove(token);
             }
+            if (preview.ConfigVersion != configVersion())
+                throw new MemoryException("stalePreview", "模型配置已变化，请重新预览。");
             var selected = context["selected"] as JArray;
+            if (selected == null || selected.Count == 0 || selected.Count > MemoryContext.MaxItems)
+                throw new MemoryException("invalid", "请选择有效的记忆。");
             var chosen = new List<MemoryHit>();
-            if (selected != null)
-                foreach (JToken pick in selected)
-                {
-                    Guid id = ParseId(pick?["id"]) ?? Guid.Empty;
-                    int version = pick?["version"]?.Type == JTokenType.Integer ? (int)pick["version"] : -1;
-                    MemoryHit hit = preview.Hits.FirstOrDefault(h => h.Item.Id == id && h.Item.Version == version);
-                    if (hit == null) throw new MemoryException("stalePreview", "所选记忆与预览不一致，请重新预览。");
-                    chosen.Add(hit);
-                }
+            foreach (JToken pick in selected)
+            {
+                Guid id = ParseId(pick?["id"]) ?? Guid.Empty;
+                int version = pick?["version"]?.Type == JTokenType.Integer ? (int)pick["version"] : -1;
+                MemoryHit hit = preview.Hits.FirstOrDefault(h => h.Item.Id == id && h.Item.Version == version);
+                if (hit == null || chosen.Contains(hit)) throw new MemoryException("stalePreview", "所选记忆与预览不一致，请重新预览。");
+                chosen.Add(hit);
+            }
             if (preview.Hash != MemoryContext.Fingerprint(messages)) throw new MemoryException("stalePreview", "对话内容已变化，请重新预览。");
-            return store.Read(work => {
+            return store.ReadFresh(work => {
                 if (work.StoreId != preview.StoreId || work.Revision != preview.Revision || !work.Enabled)
                     throw new MemoryException("stalePreview", "记忆库已更新，请重新预览后再发送。");
                 var fresh = new List<MemoryHit>();
@@ -492,16 +556,16 @@ namespace Wangzai.Office
             if (!closed) Run(() => ExpireNow());
         }
 
-        private void ExpireNow()
+        internal void ExpireNow()
         {
             try
             {
                 var expired = new HashSet<Guid>();
                 var cancelled = new List<Guid>();
                 // Nothing to remove means no write: an untouched or disabled store never creates a file.
-                if (!store.Read(work => work.Items.Any(i => !i.Usable(DateTime.UtcNow)))) return;
+                if (!store.Read(work => work.Items.Any(i => i.Expired(DateTime.UtcNow)))) return;
                 store.Transact(work => {
-                    foreach (MemoryItem item in work.Items.Where(i => !i.Usable(DateTime.UtcNow)).ToList())
+                    foreach (MemoryItem item in work.Items.Where(i => i.Expired(DateTime.UtcNow)).ToList())
                     {
                         expired.Add(item.Id);
                         if (item.FollowUp != null && item.FollowUp.Status == "pending") cancelled.Add(item.FollowUp.Id);
@@ -530,7 +594,7 @@ namespace Wangzai.Office
         {
             try
             {
-                return store.Read(work => work.Enabled && work.Items.Any(i => i.Usable(nowUtc) && i.FollowUp != null && i.FollowUp.Status == "pending" &&
+                return store.ReadFresh(work => work.Enabled && work.Items.Any(i => i.Usable(nowUtc) && i.FollowUp != null && i.FollowUp.Status == "pending" &&
                     i.FollowUp.Id == followUpId && i.Version == itemVersion && i.FollowUp.FromUtc <= nowUtc && nowUtc < i.FollowUp.UntilUtc));
             }
             catch (MemoryException) { return false; }
@@ -538,16 +602,30 @@ namespace Wangzai.Office
 
         public bool OpenDetail(Guid followUpId, int itemVersion)
         {
-            if (!IsEligible(followUpId, itemVersion, DateTime.UtcNow)) return false;
-            Guid item;
-            try { item = store.Read(work => work.Items.First(i => i.FollowUp?.Id == followUpId).Id); }
-            catch (Exception) { return false; }
-            return openDetail?.Invoke(item) ?? false;
+            if (openDetail == null) return false;
+            try
+            {
+                // Claim this exact grant in the same transaction that validates it.
+                Guid id = store.Transact(work => {
+                    DateTime now = DateTime.UtcNow;
+                    var item = work.Items.FirstOrDefault(i => i.FollowUp?.Id == followUpId);
+                    if (!work.Enabled || item == null || item.Version != itemVersion || !item.Usable(now) ||
+                        item.FollowUp.Status != "pending" || item.FollowUp.FromUtc > now || now >= item.FollowUp.UntilUtc)
+                        throw new MemoryException("invalid", "这次回访已失效。");
+                    item.FollowUp.Status = "done";
+                    item.Version++;
+                    item.UpdatedUtc = now;
+                    return item.Id;
+                });
+                Changed(false, id);
+                return openDetail(id, followUpId);
+            }
+            catch (MemoryException) { return false; }
         }
 
         public void Finish(Guid followUpId, string outcome)
         {
-            if (outcome != "opened" && outcome != "dismissed") return;
+            if (outcome != "dismissed") return; // OpenDetail consumes an opened grant.
             Run(() => {
                 try
                 {
@@ -556,7 +634,7 @@ namespace Wangzai.Office
                         {
                             if (item.FollowUp.Status != "pending") continue;
                             var copy = Json.Clone(item);
-                            copy.FollowUp.Status = outcome == "opened" ? "done" : "cancelled";
+                            copy.FollowUp.Status = "cancelled";
                             copy.Version++;
                             copy.UpdatedUtc = DateTime.UtcNow;
                             work.Items[work.Items.IndexOf(item)] = copy;

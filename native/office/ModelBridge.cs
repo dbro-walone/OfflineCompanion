@@ -60,13 +60,15 @@ namespace Wangzai.Office
 
         private readonly string file;
         private readonly Action<JObject> post;
+        private readonly object configGate = new object();
         private Settings current = new Settings();
-        private Pending chat, test;
+        private volatile Pending chat;
+        private Pending test;
         private volatile bool closed;
         private bool unreadable;
         public int Version { get; private set; }
         public MemoryService Memory { get; set; }
-        internal bool Busy { get { return chat != null && !chat.Stopped; } }
+        internal bool Busy { get { var job = chat; return job != null && !job.Stopped; } }
         internal string Setting(string name) { return name == "model" ? current.Model : current.Base; }
         private sealed class Pending
         {
@@ -108,9 +110,14 @@ namespace Wangzai.Office
                 else File.Move(temp, file);
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
-            current = next;
-            unreadable = false;
-            Version++;
+            lock (configGate)
+            {
+                chat?.Stop();
+                current = next;
+                unreadable = false;
+                Version++;
+            }
+            Memory?.ConfigurationChanged();
         }
 
         private void Emit(object data) { if (!closed) post(JObject.FromObject(data)); }
@@ -119,28 +126,41 @@ namespace Wangzai.Office
         internal void Revoke(HashSet<string> running)
         {
             if (running == null) { chat?.Stop(); return; }
-            if (chat != null && running.Contains(chat.Id?.ToString())) chat.Stop();
+            var active = chat;
+            if (active != null && running.Contains(active.Id?.ToString()))
+            {
+                active.Stop();
+                if (active.Id?.ToString() != "memory-extract")
+                    Emit(new { type = "ai.error", id = active.Id, text = "记忆授权已变更，已停止本次回答。" });
+            }
         }
 
         // One-shot completion for memory extraction. Shares the chat slot so ai.stop also cancels it.
-        internal Task<string> Ask(JArray messages)
+        internal Task<string> Ask(JArray messages, int expectedVersion)
         {
-            chat?.Stop();
+            Settings target;
             var job = new Pending { Id = "memory-extract" };
-            chat = job;
+            lock (configGate)
+            {
+                if (closed || Version != expectedVersion) throw new Notice("模型配置已变化，请重新提取。");
+                if (Busy) throw new Notice("请先等待当前问答结束。");
+                target = current;
+                chat = job;
+            }
             return Task.Run(() => {
                 try
                 {
                     var text = new StringBuilder();
                     job.Cancel.CancelAfter(TimeSpan.FromSeconds(60));
-                    Complete(current, messages, part => text.Append(part), job.Cancel.Token);
+                    if (job.Stopped) throw new OperationCanceledException();
+                    Complete(target, messages, part => text.Append(part), job.Cancel.Token);
                     if (job.Stopped) throw new OperationCanceledException();
                     return text.ToString();
                 }
                 finally
                 {
                     job.Cancel.Dispose();
-                    if (ReferenceEquals(chat, job)) chat = null;
+                    lock (configGate) { if (ReferenceEquals(chat, job)) chat = null; }
                 }
             });
         }
@@ -168,8 +188,7 @@ namespace Wangzai.Office
                         return;
                     case "model.test":
                         var config = current.Updated(request["config"] as JObject);
-                        test?.Stop();
-                        test = Start(config, new JArray(new JObject { ["role"] = "user", ["content"] = "请只回复 OK。" }), null, false);
+                        Start(config, new JArray(new JObject { ["role"] = "user", ["content"] = "请只回复 OK。" }), null, null);
                         return;
                     case "ai.send":
                         if (id == null || (id.Type != JTokenType.Integer && id.Type != JTokenType.String))
@@ -187,18 +206,14 @@ namespace Wangzai.Office
                             if ((length += content.Length) > 512000) throw new Notice("内容过长，请分段发送。");
                             safe.Add(new JObject { ["role"] = role, ["content"] = content });
                         }
-                        bool usedMemory = request["memoryContext"] != null && request["memoryContext"].Type == JTokenType.Object;
-                        if (request["memoryContext"] != null && request["memoryContext"].Type != JTokenType.Null)
-                        {
-                            if (Memory == null) throw new Notice("当前宿主不支持附带记忆，请不带记忆发送。");
-                            try { safe = Memory.Apply((JObject)request["memoryContext"], safe, id.ToString()); }
-                            catch (MemoryException e) { throw new Notice(e.Message); }
-                        }
-                        chat?.Stop();
-                        chat = Start(current, safe, id, usedMemory);
+                        var context = request["memoryContext"] as JObject;
+                        if (request["memoryContext"] != null && request["memoryContext"].Type != JTokenType.Null &&
+                            (context == null || Memory == null)) throw new Notice("无法核实记忆预览，请重新发送。");
+                        Start(current, safe, id, context);
                         return;
                     case "ai.stop":
-                        if (chat != null && JToken.DeepEquals(id, chat.Id)) chat.Stop();
+                        var active = chat;
+                        if (active != null && JToken.DeepEquals(id, active.Id)) active.Stop();
                         return;
                 }
             }
@@ -211,15 +226,29 @@ namespace Wangzai.Office
             }
         }
 
-        private Pending Start(Settings config, JArray messages, JToken id, bool usedMemory)
+        private void Start(Settings config, JArray messages, JToken id, JObject memoryContext)
         {
             var job = new Pending { Id = id };
             bool probe = id == null;
+            lock (configGate)
+            {
+                if (probe) { test?.Stop(); test = job; }
+                else { chat?.Stop(); chat = job; }
+            }
             Task.Run(() => {
                 string error = null;
                 try
                 {
                     job.Cancel.CancelAfter(TimeSpan.FromSeconds(probe ? 45 : 240));
+                    // Re-read the store off the window thread, after publishing the
+                    // cancellable slot and just before sending to the captured target.
+                    if (memoryContext != null)
+                    {
+                        messages = Memory.Apply(memoryContext, messages, id.ToString());
+                        if (messages.Count > 200 || messages.Sum(m => ((string)m["content"]).Length) > 512000)
+                            throw new Notice("附带记忆后对话过长，请缩短输入。");
+                    }
+                    if (job.Stopped) return;
                     Complete(config, messages, part => {
                         if (!probe && !job.Stopped) Emit(new { type = "ai.delta", id, text = part });
                     }, job.Cancel.Token);
@@ -227,20 +256,19 @@ namespace Wangzai.Office
                 catch (Exception ex)
                 {
                     error = job.Cancel.IsCancellationRequested ? "模型响应超时，请稍后重试。" :
-                        (ex as Notice)?.Message ?? (ex is JsonException ? "响应格式不兼容，请检查模型地址和流式设置。" :
+                        (ex as MemoryException)?.Message ?? (ex as Notice)?.Message ?? (ex is JsonException ? "响应格式不兼容，请检查模型地址和流式设置。" :
                         "连接中断，请检查服务地址、网络和证书。");
                 }
                 finally
                 {
                     job.Cancel.Dispose();
-                    if (ReferenceEquals(chat, job)) chat = null;
-                    if (usedMemory) Memory?.Finished(id.ToString());
+                    lock (configGate) { if (ReferenceEquals(chat, job)) chat = null; }
+                    if (memoryContext != null) Memory?.Finished(id.ToString());
                 }
                 if (closed || job.Stopped) return;
                 if (probe) Emit(new { type = "model.test", ok = error == null, text = error ?? "连接成功，模型已回复。" });
                 else Emit(new { type = error == null ? "ai.done" : "ai.error", id, text = error ?? "" });
             });
-            return job;
         }
 
         private static string Failure(int code)

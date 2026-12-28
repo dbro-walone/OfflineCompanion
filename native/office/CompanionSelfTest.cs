@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Newtonsoft.Json.Linq;
 
@@ -230,7 +231,7 @@ namespace Wangzai.Office
                 var nextDay = new Desk { State = budget.State };
                 nextDay.Local = new DateTime(2027, 3, 3, 8, 30, 0, DateTimeKind.Local);
                 nextDay.Engine.Live.PresentSinceUtc = nextDay.Utc.AddMinutes(-5);
-                nextDay.Due = budget.Due;
+                nextDay.Due = new[] { new FollowUp { FollowUpId = Guid.NewGuid(), ItemVersion = 1, FromUtc = nextDay.Utc, UntilUtc = nextDay.Utc.AddHours(1) } };
                 Check(nextDay.Step(0).Reason == "exhausted", "C10 the rolling window still holds the next morning");
                 nextDay.Local = new DateTime(2027, 3, 3, 12, 1, 0, DateTimeKind.Local);
                 nextDay.Due = new[] { new FollowUp { FollowUpId = Guid.NewGuid(), ItemVersion = 1, FromUtc = nextDay.Utc.AddMinutes(-1), UntilUtc = nextDay.Utc.AddHours(1) } };
@@ -291,7 +292,9 @@ namespace Wangzai.Office
                 Check(engaged.Step(0).Reason == "muted", "C12 muting silences the rest of the day");
                 var cleared = new Desk { State = engaged.State };
                 cleared.Engine.Cancel(cleared.State, cleared.Utc);
-                Check(cleared.State.Deliveries.All(d => d.State != "reserved" && d.State != "shown") && cleared.State.LastShownUtc == null, "C08 turning the switch off withdraws the current delivery");
+                Check(cleared.State.Deliveries.All(d => d.State != "reserved" && d.State != "shown") && cleared.State.LastShownUtc == engaged.Utc, "C08 turning the switch off withdraws the current delivery");
+
+                CheckRecoveryAndRevocation();
 
                 // C16: a week of busy days never exceeds the daily or rolling budget.
                 var week = new Desk { State = new CompanionState { Settings = new CompanionSettings { Enabled = true, IdleAllowed = true, Greeting = true, Progress = true, FollowUp = true, Returning = true, Break = true, Frequency = "active" } } };
@@ -315,6 +318,112 @@ namespace Wangzai.Office
                 return 0;
             }
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }
+        }
+
+        private static void CheckRecoveryAndRevocation()
+        {
+            Desk Example()
+            {
+                var desk = new Desk { Local = new DateTime(2027, 3, 2, 15, 0, 0, DateTimeKind.Local), Completed = 2 };
+                desk.State.Settings.Progress = desk.State.Settings.FollowUp = true;
+                desk.Due = new[] { new FollowUp { FollowUpId = Guid.NewGuid(), ItemVersion = 1, FromUtc = desk.Utc, UntilUtc = desk.Utc.AddHours(6) } };
+                return desk;
+            }
+            void Respond(Desk desk, string action)
+            {
+                var d = desk.Step(0).Candidate;
+                desk.Engine.Reserved(desk.State, d, desk.Utc);
+                desk.Engine.Shown(desk.State, d.DeliveryId, desk.Utc, desk.Local);
+                desk.Engine.Feedback(desk.State, d.DeliveryId, action, desk.Utc, desk.Local);
+            }
+
+            var dir = Path.Combine(Path.GetTempPath(), "companion-" + Guid.NewGuid().ToString("N"));
+            var file = Path.Combine(dir, CompanionStore.FileName);
+            CompanionStore Load() => new CompanionStore(file, b => b, b => b);
+            try
+            {
+                var desk = Example();
+                var reserved = desk.Step(0).Candidate;
+                Load().Transact(s => {
+                    s.Settings = desk.State.Settings;
+                    desk.Engine.Reserved(s, reserved, desk.Utc);
+                    return true;
+                });
+                for (int i = 0; i < 2; i++)
+                {
+                    desk.State = Load().Current;
+                    Check(desk.State.DayCount == 1 && desk.State.Recent.Count == 1 &&
+                        desk.State.UsedKeys.ContainsKey(reserved.Key) && desk.Step(0).Candidate == null,
+                        "C14 recover an uncertain delivery exactly once");
+                }
+                Check(desk.Step(3 * 3600).Candidate?.Rule == "wrapUp", "C14 recovered visit cannot block wrap-up");
+                var retry = Example();
+                Respond(retry, "snooze");
+                var resumed = retry.Step(900).Candidate;
+                Load().Transact(s => {
+                    s.Pending = retry.State.Pending;
+                    retry.Engine.Reserved(s, resumed, retry.Utc);
+                    return true;
+                });
+                var restored = Load().Current;
+                Check(restored.Pending == null && restored.DayCount == 1 && restored.Recent.Count == 1, "C11 recovered retry consumes no second slot");
+            }
+            finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+
+            var delayed = Example();
+            Respond(delayed, "snooze");
+            delayed.Locked = true;
+            delayed.Step(900);
+            delayed.Locked = false;
+            Check(delayed.Step(2700).Candidate == null && delayed.State.Pending == null, "C11 snooze cannot be shown an hour later");
+            var revoked = Example();
+            Respond(revoked, "snooze");
+            revoked.Due = new FollowUp[0];
+            Check(revoked.Step(60).Candidate == null && revoked.State.Pending == null, "C11 cancel on revocation even before retry");
+            Check(revoked.At(18, 0).Candidate?.Rule == "wrapUp", "C11 revoked event does not block other rules");
+            var timedOut = Example();
+            Respond(timedOut, "timeout");
+            Check(timedOut.At(18, 0).Candidate?.Rule == "wrapUp", "C07 duplicate visit does not starve wrap-up");
+            var second = new FollowUp { FollowUpId = Guid.NewGuid(), ItemVersion = 1, FromUtc = timedOut.Utc, UntilUtc = timedOut.Utc.AddHours(4) };
+            timedOut.Due = new[] { timedOut.Due[0], second };
+            Check(timedOut.Step().Candidate?.FollowUpId == second.FollowUpId, "C13 try the second unconsumed visit");
+            var invalid = Example();
+            invalid.PetBits = 0x41;
+            Check(invalid.Step(0).Reason == "staleState", "C08 visibility cannot override invalid desk state");
+            var work = Example();
+            var overlap = work.Input();
+            overlap.AlertCount = 1;
+            overlap.PanelVisible = true;
+            work.Engine.Evaluate(work.State, overlap);
+            Check(work.Step(1).Reason == "quietAfter" && work.Step(599).Candidate == null && work.Step(1).Candidate != null,
+                "C07 overlapping reminder and panel preserve the entire quiet period");
+            var off = Example();
+            off.State.Settings.FollowUp = false;
+            for (int i = 0; i < 241; i++) off.Step(15);
+            off.State.Settings.Break = true;
+            Check(off.Engine.Live.UseSeconds == 0 && off.Step(0).Candidate == null, "C04 disabled break does not accumulate time");
+            var busy = Example();
+            busy.Due = new FollowUp[0];
+            busy.Step(0);
+            busy.PanelVisible = true;
+            busy.Completed = 3;
+            busy.Step(1);
+            busy.PanelVisible = false;
+            Check(busy.Step(1200).Candidate == null, "C05 do not refresh the milestone window after closing the panel");
+            var rollback = Example();
+            foreach (int hour in new[] { 9, 12, 18 })
+            {
+                rollback.Local = rollback.Local.Date.AddHours(hour);
+                rollback.Due = new[] { new FollowUp { FollowUpId = Guid.NewGuid(), ItemVersion = 1,
+                    FromUtc = rollback.Utc, UntilUtc = rollback.Utc.AddHours(1) } };
+                Respond(rollback, "closed");
+            }
+            Check(rollback.At(8, 0).Reason == "clockRollback" && rollback.State.Recent.Count == 3, "C09 rollback keeps future timestamps");
+            rollback.Local = rollback.Local.Date.AddDays(1).AddHours(8.5);
+            rollback.Due = new[] { new FollowUp { FollowUpId = Guid.NewGuid(), ItemVersion = 1,
+                FromUtc = rollback.Utc, UntilUtc = rollback.Utc.AddHours(1) } };
+            Check(rollback.Step(0).Reason == "exhausted" && rollback.Step(1800).Candidate != null,
+                "C10 after rollback wait for a full rolling slot");
         }
 
         private static void Fails(Action action, string what)

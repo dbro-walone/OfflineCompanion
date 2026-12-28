@@ -49,8 +49,16 @@ namespace Wangzai.Office
                     if (parsed == null || parsed.SchemaVersion != 1 || parsed.Settings == null || parsed.Deliveries == null || parsed.Recent == null ||
                         parsed.UsedKeys == null || parsed.Stats == null) throw new InvalidDataException();
                     // A crash between "reserved" and "shown" leaves an undecidable placeholder. Count it as shown and never repeat it.
-                    foreach (Delivery d in parsed.Deliveries.Where(d => d.State == "reserved").ToList()) d.State = "shown";
                     state = parsed;
+                    if (parsed.Deliveries.Any(d => d.State == "reserved"))
+                    {
+                        var policy = new CompanionEngine();
+                        Transact(work => {
+                            foreach (var d in work.Deliveries.Where(x => x.State == "reserved").OrderBy(x => x.AtUtc).ToList())
+                                policy.Shown(work, d.Id, d.AtUtc, d.AtUtc.ToLocalTime());
+                            return true;
+                        });
+                    }
                     return true;
                 }
                 catch (Exception) { Unreadable = true; return false; }

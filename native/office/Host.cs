@@ -14,7 +14,7 @@ using Newtonsoft.Json.Linq;
 
 namespace Wangzai.Office
 {
-    internal sealed class OfficeWindow : Form
+    internal sealed partial class OfficeWindow : Form
     {
         private const int FromPet = 0x8350, ToPet = 0x8351, Hotkey = 0x0312;
         private const string Page = "https://office.wangzai.invalid/office.html";
@@ -80,15 +80,18 @@ namespace Wangzai.Office
             Controls.Add(status);
             status.BringToFront();
             status.Click += (s, e) => Hide();
-            string scratch = test ? Path.Combine(Path.GetTempPath(), "Wangzai-Test-" + Guid.NewGuid().ToString("N")) : null;
-            model = new ModelBridge(Post, scratch == null ? null : Path.Combine(scratch, "test.dat"));
-            memory = new MemoryService(Post, new MemoryStore(scratch == null ? null : Path.Combine(scratch, MemoryStore.FileName),
-                scratch == null ? null : (bytes => bytes), scratch == null ? null : (bytes => bytes)),
-                () => model.Version, model.Setting, messages => model.Ask(messages), OpenMemory, running => model.Revoke(running));
+            testFolder = test ? Path.Combine(Path.GetTempPath(), "Wangzai-Test-" + Guid.NewGuid().ToString("N")) : null;
+            model = new ModelBridge(Post, testFolder == null ? null : Path.Combine(testFolder, "test.dat"));
+            memory = new MemoryService(Post, new MemoryStore(testFolder == null ? null : Path.Combine(testFolder, MemoryStore.FileName)),
+                () => model.Version, model.Setting, model.Ask, OpenMemory, running => model.Revoke(running));
             model.Memory = memory;
-            companion = new CompanionCoordinator(new CompanionStore(scratch == null ? null : Path.Combine(scratch, CompanionStore.FileName),
-                scratch == null ? null : (bytes => bytes), scratch == null ? null : (bytes => bytes)),
-                memory, () => memory.Available, CompanionInput, Motion, OpenTarget, form => Position(form, 300, 124, 17));
+            companion = new CompanionCoordinator(new CompanionStore(testFolder == null ? null : Path.Combine(testFolder, CompanionStore.FileName)),
+                memory, () => memory.Available, CompanionInput, Motion, OpenTarget, form => Position(form, 330, 148, 17));
+            memory.Invalidated += ids => {
+                if (closing || !IsHandleCreated) return;
+                try { BeginInvoke((Action)(() => { if (!closing) companion.Invalidate(ids); })); }
+                catch (InvalidOperationException) { }
+            };
             Deactivate += (s, e) => { if (!test && !closing && !pinned && Visible) Hide(); };
             VisibleChanged += (s, e) =>
             {
@@ -106,10 +109,10 @@ namespace Wangzai.Office
             catch (EntryPointNotFoundException) { }
         }
 
-        private bool OpenMemory(Guid item)
+        private bool OpenMemory(Guid item, Guid visit)
         {
             if (!ready || closing) return false;
-            Open("followUp", item.ToString("D"));
+            Open("followUp", item.ToString("D"), visit.ToString("D"));
             return true;
         }
 
@@ -121,7 +124,7 @@ namespace Wangzai.Office
         private void OpenTarget(string target)
         {
             lastInteractionUtc = DateTime.UtcNow;
-            if (target != "followUp") Open(target);
+            Open(target);
         }
 
         // Everything the scheduler may know about the desk. No task titles or chat content.
@@ -135,9 +138,9 @@ namespace Wangzai.Office
             if (next != null) DateTime.TryParse(next, null, System.Globalization.DateTimeStyles.RoundtripKind, out nextAlert);
             return new CompanionInput {
                 NowUtc = now, LocalNow = DateTime.Now, ReadyUtc = stableUtc, SnapshotUtc = snapshotUtc, PetUtc = petUtc,
-                CompletedToday = snapshot["completedToday"]?.Type == JTokenType.Integer ? (int)snapshot["completedToday"] : 0,
-                AlertCount = snapshot["alertCount"]?.Type == JTokenType.Integer ? (int)snapshot["alertCount"] : 0,
-                Focus = snapshot["focus"]?.Type == JTokenType.String ? (string)snapshot["focus"] : "none",
+                CompletedToday = companion.ProgressAllowed && snapshot["completedToday"]?.Type == JTokenType.Integer ? (int)snapshot["completedToday"] : 0,
+                AlertCount = reminder != null ? 1 : snapshot["alertCount"]?.Type == JTokenType.Integer ? (int)snapshot["alertCount"] : 0,
+                Focus = !string.IsNullOrEmpty(progress) ? "running" : snapshot["focus"]?.Type == JTokenType.String ? (string)snapshot["focus"] : "none",
                 NextAlertUtc = nextAlert == DateTime.MinValue ? (DateTime?)null : nextAlert.ToUniversalTime(),
                 ModelBusy = model.Busy || snapshot["modelBusy"]?.Type == JTokenType.Boolean && (bool)snapshot["modelBusy"],
                 MoveReminder = snapshot["moveReminderEnabled"]?.Type == JTokenType.Boolean && (bool)snapshot["moveReminderEnabled"],
@@ -199,7 +202,7 @@ namespace Wangzai.Office
         {
             if (test)
             {
-                if (++ticks > 25) Shutdown();
+                if (++ticks > 50) Shutdown();
                 return;
             }
             if (GetWindowThreadProcessId(parent, out uint pid) == 0 || pid != parentPid)
@@ -213,7 +216,9 @@ namespace Wangzai.Office
                 var tick = new JObject { ["type"] = "tick" };
                 if (companion.Enabled) tick["seq"] = ++tickSeq;
                 Post(tick);
-                companion.Tick();
+                // New deliveries require the reply to this tick. Silence a lost WebView.
+                if (officeSnapshot == null || (DateTime.UtcNow - snapshotUtc).TotalSeconds > CompanionEngine.SnapshotMaxSeconds)
+                    companion.Withdraw();
                 if ((DateTime.UtcNow - lastExpireUtc).TotalHours >= 24) { lastExpireUtc = DateTime.UtcNow; memory.Expire(); }
             }
             else if (!failed && ++ticks == 30) Fail("办公浮窗加载超时，请重启旺仔。");
@@ -395,6 +400,7 @@ namespace Wangzai.Office
                 case "focus":
                     string time = msg["text"]?.ToString();
                     bool paused = msg["paused"]?.Type == JTokenType.Boolean && (bool)msg["paused"];
+                    if (!string.IsNullOrEmpty(progress) && string.IsNullOrWhiteSpace(time)) companion.WorkEnded();
                     progress = string.IsNullOrWhiteSpace(time) ? "" : (paused ? "已暂停  " : "专注  ") + time;
                     if (!string.IsNullOrEmpty(progress)) companion.Withdraw();
                     UpdateFocus();
@@ -405,27 +411,13 @@ namespace Wangzai.Office
                     if (!Visible && !test) Remind(msg);
                     break;
                 case "notify.clear":
+                    if (reminder != null) companion.WorkEnded();
                     reminder = null;
                     balloon?.Hide();
                     UpdateFocus();
                     break;
                 default: model.Handle(msg); break;
             }
-        }
-
-        private async void CheckPage()
-        {
-            try
-            {
-                Open("home");
-                string ok = await browser.ExecuteScriptAsync(
-                    "!!document.querySelector('#office textarea#quick') && !!window.chrome.webview && !!window.localStorage");
-                if (closing) return;
-                Hide();
-                if (ok == "true") ExitCode = 0;
-            }
-            catch (Exception ex) { Console.Error.WriteLine(ex.GetType().Name); }
-            if (!closing) Shutdown();
         }
 
         private void Companion(JObject msg)
@@ -438,13 +430,15 @@ namespace Wangzai.Office
                     msg["seq"]?.Type == JTokenType.Integer && (int)msg["seq"] != tickSeq) return;
                 lastSnapshotId = snapshotId;
                 var next = new JObject { ["focus"] = msg["focus"]?.Type == JTokenType.String ? (string)msg["focus"] : "none" };
-                foreach (string key in new[] { "alertCount", "completedToday" })
-                    if (msg[key]?.Type == JTokenType.Integer) next[key] = (int)msg[key];
+                if (msg["alertCount"]?.Type == JTokenType.Integer) next["alertCount"] = (int)msg["alertCount"];
+                if (companion.ProgressAllowed && msg["completedToday"]?.Type == JTokenType.Integer)
+                    next["completedToday"] = (int)msg["completedToday"];
                 foreach (string key in new[] { "modelBusy", "moveReminderEnabled" })
                     if (msg[key]?.Type == JTokenType.Boolean) next[key] = (bool)msg[key];
                 if (msg["nextAlertUtc"]?.Type == JTokenType.String) next["nextAlertUtc"] = (string)msg["nextAlertUtc"];
                 officeSnapshot = next;
                 snapshotUtc = DateTime.UtcNow;
+                if (msg["seq"]?.Type == JTokenType.Integer) companion.Tick();
                 return;
             }
             JObject result;
@@ -467,7 +461,10 @@ namespace Wangzai.Office
             }
             Post(result);
             if (type == "companion.configure")
+            {
+                if (!companion.ProgressAllowed) officeSnapshot?.Remove("completedToday");
                 Post(new JObject { ["type"] = "companion.init", ["v"] = 1, ["settings"] = companion.Summary() });
+            }
         }
 
         protected override void WndProc(ref Message m)
@@ -487,10 +484,11 @@ namespace Wangzai.Office
                 else if (reason == 0x12 || reason == 0x7) { suspended = false; stableUtc = DateTime.UtcNow; officeSnapshot = null; }
                 return;
             }
-            if (started && !closing && m.Msg == FromPet && (unchecked((int)m.WParam.ToInt64()) & 0x40) != 0)
+            if (started && !closing && m.Msg == FromPet && (unchecked((int)m.WParam.ToInt64()) & 0x80) != 0)
             {
-                petBits = unchecked((int)m.WParam.ToInt64()) & 0x3F;
+                petBits = unchecked((int)m.WParam.ToInt64()) & 0x7F;
                 petUtc = DateTime.UtcNow;
+                if ((petBits & 0x4F) != 1) companion.Withdraw();
                 return;
             }
             if (started && !closing && (m.Msg == FromPet || (m.Msg == Hotkey && m.WParam == (IntPtr)1)))
@@ -505,7 +503,7 @@ namespace Wangzai.Office
             base.WndProc(ref m);
         }
 
-        private void Open(string page, JToken id = null)
+        private void Open(string page, JToken id = null, string visit = null)
         {
             balloon?.Hide();
             lastInteractionUtc = DateTime.UtcNow;
@@ -518,6 +516,7 @@ namespace Wangzai.Office
             Activate();
             pending = new JObject { ["type"] = "open", ["page"] = page, ["hotkey"] = registered };
             if (id != null) pending["id"] = id;
+            if (visit != null) pending["visit"] = visit;
             if (ready) { Post(pending); pending = null; browser.Focus(); }
         }
 
@@ -553,17 +552,11 @@ namespace Wangzai.Office
             uint dpi = 96;
             try { dpi = GetDpiForWindow(parent); } catch (EntryPointNotFoundException) { }
             if (dpi == 0) dpi = 96;
-            int Scale(int n) => (int)Math.Round(n * dpi / 96.0);
-            int gap = Scale(10);
-            int w = Math.Min(Scale(width), area.Width), h = Math.Min(Scale(height), area.Height);
-            int x = pet.Left - w - gap;
-            if (x < area.Left && pet.Right + w + gap <= area.Right) x = pet.Right + gap;
-            int y = pet.Bottom - h;
-            Rectangle desired = new Rectangle(Math.Max(area.Left, Math.Min(area.Right - w, x)),
-                Math.Max(area.Top, Math.Min(area.Bottom - h, y)), w, h);
+            var desired = FitToMonitor(area, pet, dpi, width, height);
+            int w = desired.Width, h = desired.Height;
             if (form.Bounds == desired && form.Region != null) return;
             form.Bounds = desired;
-            int d = 2 * Scale(radius);
+            int d = 2 * (int)Math.Round(radius * dpi / 96.0);
             using (var path = new GraphicsPath())
             {
                 path.AddArc(0, 0, d, d, 180, 90);
@@ -573,6 +566,18 @@ namespace Wangzai.Office
                 path.CloseFigure();
                 form.Region = new Region(path);
             }
+        }
+
+        private static Rectangle FitToMonitor(Rectangle area, Rect pet, uint dpi, int width, int height)
+        {
+            int Scale(int n) => (int)Math.Round(n * dpi / 96.0);
+            int gap = Scale(10);
+            int w = Math.Min(Scale(width), area.Width), h = Math.Min(Scale(height), area.Height);
+            int x = pet.Left - w - gap;
+            if (x < area.Left && pet.Right + w + gap <= area.Right) x = pet.Right + gap;
+            int y = pet.Bottom - h;
+            return new Rectangle(Math.Max(area.Left, Math.Min(area.Right - w, x)),
+                Math.Max(area.Top, Math.Min(area.Bottom - h, y)), w, h);
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
